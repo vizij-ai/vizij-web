@@ -5051,7 +5051,7 @@ function AppContent({ loader, onFaceLoadPhaseChange }: AppContentProps) {
           draws on it where its slot lies. The panes above it let presses
           through to it, so the main face takes picks; their controls keep
           theirs. */}
-      <VizijCanvas className="absolute inset-0" />
+      <VizijCanvas className="vizij-page-canvas absolute inset-0" />
       <div className="relative z-10 h-full w-full pointer-events-none">
         <PanelGroup
           orientation={viewerSplitVertical ? "horizontal" : "vertical"}

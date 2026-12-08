@@ -20,8 +20,13 @@ const clamp01 = (value: number) => Math.min(Math.max(value, 0), 1);
  * The eyes follow the pointer over the element the returned ref is put on,
  * through the gaze target; when the pointer leaves, lifts, or rests, the
  * target's weight eases back to 0 and the face's program has the eyes again.
+ *
+ * `element` changes whenever the ref is put on a different element, so the
+ * listeners move to it.
  */
-export function useDemoMouseGaze(): RefObject<HTMLDivElement | null> {
+export function useDemoMouseGaze(
+  element?: unknown,
+): RefObject<HTMLDivElement | null> {
   const { runtime } = useVizijRuntime();
   const { animateValue } = useAnimateValue();
   const ref = useRef<HTMLDivElement>(null);
@@ -78,7 +83,7 @@ export function useDemoMouseGaze(): RefObject<HTMLDivElement | null> {
       target.removeEventListener("pointerup", release);
       clearIdleTimeout();
     };
-  }, [animateValue, runtime]);
+  }, [animateValue, runtime, element]);
 
   return ref;
 }
