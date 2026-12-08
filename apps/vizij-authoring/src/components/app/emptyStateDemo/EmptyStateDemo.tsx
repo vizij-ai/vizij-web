@@ -25,19 +25,28 @@ export function EmptyStateDemo() {
   );
 }
 
-/**
- * Whether the demo face fills the screen, and a toggle. The face's frame
- * covers the viewport with CSS, which every browser honours — iPhone Safari
- * has no element Fullscreen API — and, where the browser offers it, the page
- * also enters the browser's fullscreen to hide its chrome, and holds a
- * screen wake lock so a phone showing the face does not dim. Leaving the
- * browser's fullscreen, or pressing Escape, leaves both.
- */
-function useDemoFullscreen(): [boolean, () => void] {
-  const [fullscreen, setFullscreen] = useState(false);
-  const wakeLock = useRef<WakeLockSentinel | null>(null);
+/** How the demo fills the screen: the face alone, for a phone, or the face
+ * above its emotion buttons and voice panel, for a desktop. */
+type FullscreenMode = "face" | "controls";
 
-  // Keep the screen awake while the face fills it. Taken in the press, where
+/**
+ * Which way the demo fills the screen, if it does, and the functions to enter
+ * and leave. The overlay covers the viewport with CSS, which every browser
+ * honours — iPhone Safari has no element Fullscreen API — and, where the
+ * browser offers it, the page also enters the browser's fullscreen to hide
+ * its chrome, and holds a screen wake lock so a phone showing the face does
+ * not dim. Leaving the browser's fullscreen, or pressing Escape, leaves both.
+ */
+function useDemoFullscreen(): {
+  mode: FullscreenMode | null;
+  enter: (mode: FullscreenMode) => void;
+  exit: () => void;
+} {
+  const [mode, setMode] = useState<FullscreenMode | null>(null);
+  const wakeLock = useRef<WakeLockSentinel | null>(null);
+  const fullscreen = mode !== null;
+
+  // Keep the screen awake while the demo fills it. Taken in the press, where
   // a browser that asks for a gesture sees one, and again whenever the page
   // shows: the browser releases the lock each time the page is hidden.
   const keepAwake = useCallback(() => {
@@ -63,12 +72,12 @@ function useDemoFullscreen(): [boolean, () => void] {
     root.classList.add(FULLSCREEN_CLASS);
     const onFullscreenChange = () => {
       if (!document.fullscreenElement) {
-        setFullscreen(false);
+        setMode(null);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setFullscreen(false);
+        setMode(null);
       }
     };
     document.addEventListener("fullscreenchange", onFullscreenChange);
@@ -87,77 +96,122 @@ function useDemoFullscreen(): [boolean, () => void] {
     };
   }, [fullscreen, keepAwake]);
 
-  const toggle = useCallback(() => {
-    if (fullscreen) {
-      setFullscreen(false);
-      return;
-    }
-    // Both requests need the press's user gesture, so they are made here.
-    // The browser's fullscreen is best effort: the CSS overlay already
-    // fills the viewport.
-    void document.documentElement.requestFullscreen?.().catch(() => undefined);
-    keepAwake();
-    setFullscreen(true);
-  }, [fullscreen, keepAwake]);
+  const enter = useCallback(
+    (next: FullscreenMode) => {
+      // Both requests need the press's user gesture, so they are made here.
+      // The browser's fullscreen is best effort: the CSS overlay already
+      // fills the viewport.
+      void document.documentElement
+        .requestFullscreen?.()
+        .catch(() => undefined);
+      keepAwake();
+      setMode(next);
+    },
+    [keepAwake],
+  );
+  const exit = useCallback(() => setMode(null), []);
 
-  return [fullscreen, toggle];
+  return { mode, enter, exit };
 }
 
 function EmptyStateDemoBody() {
-  const [fullscreen, toggleFullscreen] = useDemoFullscreen();
-  // The frame is a new element when it moves to or from the overlay.
-  const gazeRef = useDemoMouseGaze(fullscreen);
+  const { mode, enter, exit } = useDemoFullscreen();
+  // The frame is a new element whenever it moves between layouts.
+  const gazeRef = useDemoMouseGaze(mode);
+
+  // The frame takes presses for gaze; these are the buttons'.
+  const press = (action: () => void) => (event: React.MouseEvent) => {
+    event.stopPropagation();
+    action();
+  };
+  const buttons =
+    mode === null ? (
+      <div className="absolute right-2 top-2 z-10 flex gap-2">
+        <Button
+          data-testid="empty-state-demo-fullscreen"
+          size="sm"
+          variant="secondary"
+          title="The face alone fills the screen: for a phone"
+          onClick={press(() => enter("face"))}
+        >
+          Full screen
+        </Button>
+        <Button
+          data-testid="empty-state-demo-fullscreen-controls"
+          size="sm"
+          variant="secondary"
+          title="The face fills the screen above its emotion buttons and voice panel"
+          onClick={press(() => enter("controls"))}
+        >
+          With controls
+        </Button>
+      </div>
+    ) : (
+      <Button
+        data-testid="empty-state-demo-exit-fullscreen"
+        size="sm"
+        variant="secondary"
+        className="absolute right-2 top-2 z-10"
+        onClick={press(exit)}
+      >
+        Exit full screen
+      </Button>
+    );
 
   const face = (
     <RuntimeFaceFrame
       variant="fill"
       pointerTargetRef={gazeRef}
-      overlay={
-        <Button
-          data-testid="empty-state-demo-fullscreen"
-          size="sm"
-          variant="secondary"
-          className="absolute right-2 top-2 z-10"
-          aria-pressed={fullscreen}
-          onClick={(event) => {
-            // The frame takes presses for gaze; this one is the button's.
-            event.stopPropagation();
-            toggleFullscreen();
-          }}
-        >
-          {fullscreen ? "Exit full screen" : "Full screen"}
-        </Button>
-      }
+      overlay={buttons}
     />
   );
+  const controls = (
+    <>
+      <DemoEmotionRow />
+      <DemoVoicePanel />
+    </>
+  );
 
-  return (
-    <div
-      data-testid="empty-state-demo"
-      className="flex w-full max-w-xl flex-col items-center gap-3"
-    >
-      {fullscreen ? (
-        // In <body>: an ancestor in the viewer carries a transform, which
-        // would make it, not the viewport, what `fixed` covers.
-        createPortal(
-          <div
-            data-testid="empty-state-demo-face"
-            className="fixed inset-0 z-[5000] h-[100dvh] w-screen bg-black"
-          >
-            {face}
-          </div>,
-          document.body,
-        )
-      ) : (
+  if (mode === null) {
+    return (
+      <div
+        data-testid="empty-state-demo"
+        className="flex w-full max-w-xl flex-col items-center gap-3"
+      >
         <div
           data-testid="empty-state-demo-face"
           className="h-52 w-full sm:h-60"
         >
           {face}
         </div>
+        {controls}
+      </div>
+    );
+  }
+
+  // In <body>: an ancestor in the viewer carries a transform, which would
+  // make it, not the viewport, what `fixed` covers.
+  return (
+    <div data-testid="empty-state-demo">
+      {createPortal(
+        <div
+          data-testid="empty-state-demo-fullscreen-overlay"
+          className="fixed inset-0 z-[5000] flex h-[100dvh] w-screen flex-col items-center gap-3 bg-black"
+        >
+          <div
+            data-testid="empty-state-demo-face"
+            className="min-h-0 w-full flex-1"
+          >
+            {face}
+          </div>
+          {mode === "controls" ? (
+            <div className="flex w-full max-w-xl flex-col items-center gap-3 px-4 pb-4">
+              {controls}
+            </div>
+          ) : null}
+        </div>,
+        document.body,
       )}
-      <DemoEmotionRow />
-      <DemoVoicePanel />
     </div>
   );
 }
