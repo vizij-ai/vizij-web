@@ -554,3 +554,14 @@ body {
     animation: none;
   }
 }
+
+/* The empty-state demo face fills the screen (EmptyStateDemo.tsx): the page's
+   canvas, which the face draws on, covers the viewport above the demo's
+   backdrop. Its pointer events go off, so the demo's controls and its gaze
+   tracking beneath it keep the pointer. */
+html.vizij-demo-fullscreen .vizij-page-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 5001;
+  pointer-events: none;
+}
