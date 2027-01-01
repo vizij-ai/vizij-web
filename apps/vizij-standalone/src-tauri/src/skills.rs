@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use arora_types::data::{DataStore, Key, KeyMeta};
 use arora_types::value::Type;
-use vizij_arora_behavior::{gaze, ProcessingGraph};
+use vizij_arora_behavior::{gaze, speech, viseme, ProcessingGraph};
 
 /// The graph interpreter the device runs: the shipped ROS4HRI profile as the
 /// base graph — `standard/ros4hri/*` keys (typed topics, the gaze skill's
@@ -31,6 +31,15 @@ pub fn interpreter() -> ProcessingGraph {
         gaze::look_at::ids::look_at::FUNCTION,
         gaze::look_at_fragment(),
     );
+    graph.set_task_fragment(
+        viseme::play_viseme::ids::play_viseme::FUNCTION,
+        viseme::play_viseme_fragment(""),
+    );
+    graph.set_function_modules(HashMap::from([(
+        speech::say::ids::say::FUNCTION,
+        vizij_arora_tts::MODULE_ID,
+    )]));
+    graph.set_task_fragment(speech::say::ids::say::FUNCTION, speech::say_fragment(""));
     graph
 }
 

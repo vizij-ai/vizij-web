@@ -49,7 +49,8 @@ export interface FaceHandle {
   /** Write conversation state `state`: 1 while it holds, 0 when it does
    * not. */
   converse(state: ConversationState, holds: boolean): void;
-  unload(): void;
+  /** Free the replaced device without unloading its successor. */
+  dispose(): void;
 }
 
 let mounted: VizijHandle | null = null;
@@ -154,9 +155,8 @@ export async function showFace(
       runtime.writeValues({
         [runtime.path(conversationKey(state))]: { f32: holds ? 1 : 0 },
       }),
-    unload: () => {
+    dispose: () => {
       runtime.stop();
-      app.unload(FACE);
       runtime.dispose();
     },
   };

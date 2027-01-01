@@ -1,13 +1,6 @@
-//! The desktop and Android shell around the face page, and the Arora device
-//! it runs beside it.
-//!
-//! The page runs its own face on its own Arora runtime and asks the shell for
-//! three things only: the face to load (`get_glb_source`, `read_glb_file`) and
-//! the agent's flags (`get_speech_keys`). Beside it the shell runs ONE `arora`
-//! run of its own (see [`run_device`]), which the page does not render: the
-//! ROS4HRI profile graph, the look_at skill, the `say` module, and its bridges
-//! — the WebSocket bridge, the ROS 2 bridge (`ros2` feature) and Semio Studio
-//! (`studio-bridge` feature).
+//! The standalone shell serves the ROS4HRI surface on its local device.
+//! The visible page follows that device's mapped controls through Tauri IPC
+//! and owns its GLB, placement, local interaction and autonomous playback.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use clap::{Parser, Subcommand};
@@ -21,6 +14,7 @@ use arora_bridge_ws::bridge::WsBridge;
 use arora_bridge_ws::{AroraWSServer, ServerConfig};
 use arora_simple_data_store::SimpleDataStore;
 
+mod display;
 mod skills;
 #[cfg(feature = "studio-bridge")]
 mod studio;
@@ -185,6 +179,7 @@ fn list_displays() {
 
 /// What the device is built from, resolved at startup.
 struct DeviceConfig {
+    store: SimpleDataStore,
     /// The WebSocket bridge's port, on loopback.
     port: u16,
     /// Whether the WebSocket port also serves the control panel page.
@@ -225,7 +220,8 @@ fn spawn_device(config: DeviceConfig) {
 /// `say`, the interpreter module's). A bridge that cannot start is logged and
 /// left out; the device runs with the others.
 async fn run_device(config: DeviceConfig) {
-    let mut builder = device_builder(SimpleDataStore::new(), config.api_base);
+    let store = config.store;
+    let mut builder = device_builder(store, config.api_base);
 
     // The WS bridge registers the server's handlers; it must exist before the
     // serve loop, which snapshots them once at startup.
@@ -312,6 +308,22 @@ fn warn_if_snap_env() {
 // =============================================================================
 // Tauri commands
 // =============================================================================
+
+/// Subscribe the face page to the device currently serving the shell's port.
+#[tauri::command]
+fn watch_face_controls(
+    link: tauri::State<'_, display::Link>,
+    page: tauri::ipc::Channel<display::Controls>,
+) -> Result<(), String> {
+    link.connect(page)
+}
+
+/// Local buttons and remote expressions use the same input, so a button
+/// can replace a remote pose and vice versa without leaving stale weights.
+#[tauri::command]
+fn express_face(store: tauri::State<'_, SimpleDataStore>, name: String) -> Result<(), String> {
+    display::express(&store, name)
+}
 
 /// Get the GLB source: a CLI argument (path or URL) on desktop, or — on Android,
 /// where there is no CLI — a model opened via an "open with" / VIEW intent
@@ -453,7 +465,13 @@ pub fn run() {
                     .and_then(|v| v.parse::<u32>().ok())
             });
 
+            let display = display::Link::default();
+            let store = SimpleDataStore::new();
+            display.follow(&store);
+            app.manage(display);
+            app.manage(store.clone());
             spawn_device(DeviceConfig {
+                store,
                 port: cli.port,
                 serve_control_panel: !cli.no_web_control,
                 // The say module speaks through the TTS deployment the page uses.
@@ -575,6 +593,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            watch_face_controls,
+            express_face,
             get_glb_source,
             read_glb_file,
             get_speech_keys,

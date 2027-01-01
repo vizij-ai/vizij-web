@@ -66,18 +66,60 @@ itself and reads the conversation state back through the page's runtime —
 which the dev server's page hands it as `window.vizijFace` — while the face
 speaks and once `stop` has cut the audio.
 
+## Replacing a face
+
+If the runtime rejects a file while reading its bytes or building its graph,
+the current face stays available. Dismiss the error and keep using the face,
+or pick another file. Reloading the page repeats startup selection.
+
+## Faces from earlier workshops
+
+A face may have its own poses without a mapping from standard commands.
+For older Extended Hugo and Quori files the page checks the face ID and
+every destination of the matching shipped mapping against the declared rig
+inputs. If they match, **Use Hugo controls** or **Use Quori controls**
+reopens the face with the mapping for this session. Reopening restarts its
+local programs. Pick the original again to return to the unmodified face.
+No file is written. Existing embedded adaptations take precedence.
+
+When there is no match, use Authoring to inspect **Control paths** on a
+copy and locate the original rig or adaptation. Do not assume every
+expression button has a corresponding pose on every character.
+
 ## The Tauri shell
 
-The shell hands the page its face and the agent's flags, through the commands
-`get_glb_source`, `read_glb_file` and `get_speech_keys`. Beside the page it
-runs an Arora device of its own, on arora 13, which the page does not render.
-The device runs the ROS4HRI profile graph (`standard/ros4hri/*` in,
-`standard/vizij/*` out), the look_at skill and the `say` module, which plays
-its audio from the shell through the TTS deployment `--api-url` names. A remote
-may write the profile's inputs, `standard/ros4hri/*`, each of the type the
-profile states but for the gaze point, and no other key; it may call the
-device's methods (`look_at`, `say`, the interpreter module's). The device is
-reachable over:
+**The desktop port controls the displayed face through its mapped inputs.**
+The shell runs the ROS4HRI profile on its existing Arora 13 device. The page
+keeps the loaded GLB, animation players and local programs. The device relays
+mapped expression weights, gaze, captions and visemes to the visible slot.
+Buttons and remote expressions share the same named input. On replacement
+the page applies the latest controls to the new rig. A rejected file leaves
+the current face connected. Idle playback needs no controller.
+
+Start with a face containing a standard adaptation such as the bundled Quori.
+Send this JSON over the loopback WebSocket to request a full smile.
+
+```json
+{
+  "type": "write_values",
+  "values": {
+    "standard/ros4hri/expression/name": { "str": "happy" },
+    "standard/ros4hri/expression/arousal": { "f32": 1 }
+  }
+}
+```
+
+Send the same pair with `neutral` to release it. A zero intensity suppresses
+the expression. The shell accepts profile inputs, not arbitrary rig paths or
+player commands. It maps gaze from a three-float array. A successful response
+confirms a write. Check that the face actually moves, since a missing mapping,
+hold or higher-priority program may prevent the intended result. Existing
+commands remain in effect on disconnect. No remote heartbeat is required.
+
+The shell supplies the GLB and agent settings through `get_glb_source`,
+`read_glb_file` and `get_speech_keys`. Its own `say` method still needs a
+TTS service at `--api-url`. The separate browser page works without Tauri.
+The device is reachable over the following transports.
 
 - the WebSocket bridge, `ws://127.0.0.1:9000` (`--port`), with its control
   panel on the same port unless `--no-web-control`;
