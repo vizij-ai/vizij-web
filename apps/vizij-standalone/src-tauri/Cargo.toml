@@ -14,6 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 # The device the shell runs beside the page: one `SimpleDataStore` and one
 # `arora` run owning the interpreter, the `say` module and every bridge. The
 # published crates carry no artifact bindeps, so it builds on stable.
@@ -105,7 +106,6 @@ arora-behavior = "9"
 # The ROS 2 examples (`publish_slot`, `subscribe_slot`, `list_topics`).
 ros2-client = "0.12"
 futures-util = "0.3"
-serde = { version = "1", features = ["derive"] }
 rand = "0.10"
 tokio = { version = "1", features = ["full", "test-util"] }
 # The mock `Bridge` in the studio-bridge tests implements an `#[async_trait]` trait.

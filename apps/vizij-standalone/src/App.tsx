@@ -23,6 +23,8 @@ import {
   unlockAudio,
   type FaceHandle,
 } from "./face";
+import { legacyControls } from "./legacy";
+import { Display } from "./display";
 import { fileGlb, initialGlb, type GlbSource } from "./glb";
 
 const AGENT_NAME = "Vizij";
@@ -34,8 +36,18 @@ const DEV = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV;
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
+  const [legacy, setLegacy] = useState<{
+    name: string;
+    offer: NonNullable<ReturnType<typeof legacyControls>>;
+  } | null>(null);
+  const [display] = useState(() => new Display());
   const faceRef = useRef<FaceHandle | null>(null);
   const conversationRef = useRef<Conversation | null>(null);
+
+  // Keep replacements in order. A slow initial fetch or an earlier pick
+  // must never displace a newer file selection.
+  const selection = useRef(0);
+  const opening = useRef(Promise.resolve());
 
   const [keys, setKeys] = useState<AgentKeys | null>(null);
   const [faceName, setFaceName] = useState<string | null>(null);
@@ -50,55 +62,82 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [typed, setTyped] = useState("");
 
-  // Show a face: the previous one goes, the agent is rebuilt over the new one.
-  const show = useCallback(async (source: GlbSource, current: AgentKeys) => {
-    const slot = slotRef.current;
-    if (!slot) return;
-    conversationRef.current?.dispose();
-    conversationRef.current = null;
-    faceRef.current?.unload();
-    faceRef.current = null;
-    setStatus(`loading ${source.name}`);
-    setError(null);
-    try {
-      const face = await showFace(source.bytes, slot, {
-        speechApiUrl: current.speechApiUrl,
-      });
+  // Runtime 11 keeps the current instance live if a replacement fails.
+  // Release its old device only after the replacement draws.
+  const show = useCallback(
+    async (source: GlbSource, current: AgentKeys) => {
+      const slot = slotRef.current;
+      if (!slot) return;
+      setStatus(`loading ${source.name}`);
+      setError(null);
+      let face: FaceHandle;
+      try {
+        face = await showFace(source.bytes, slot, {
+          speechApiUrl: current.speechApiUrl,
+        });
+      } catch (err) {
+        if (err instanceof FaceReplaced) return;
+        const message = err instanceof Error ? err.message : String(err);
+        setStatus(faceRef.current ? "ready" : "failed");
+        setError(`Could not open ${source.name}. ${message}`);
+        return;
+      }
+      conversationRef.current?.dispose();
+      faceRef.current?.dispose();
       faceRef.current = face;
-      if (DEV) {
-        (window as unknown as { vizijFace?: unknown }).vizijFace = face.runtime;
+      setState("idle");
+      try {
+        if (DEV) {
+          (window as unknown as { vizijFace?: unknown }).vizijFace =
+            face.runtime;
+        }
+        setFaceName(source.name);
+        const offer = legacyControls(source.bytes, () =>
+          setError(
+            "No matching expression controls were found. Open a copy in Authoring to check the rig and its standard adaptation.",
+          ),
+        );
+        setLegacy(offer ? { name: source.name, offer } : null);
+        const local = face.express;
+        face.express = (name) => display.express(name, () => local(name));
+        try {
+          display.show(face.runtime);
+        } catch (err) {
+          setError(`Could not apply shell controls. ${err}`);
+        }
+        const thinker = current.openai
+          ? new Thinker(
+              current.openai,
+              DEFAULT_SYSTEM_PROMPT.replace("{{name}}", AGENT_NAME),
+            )
+          : null;
+        const conversation = new Conversation(
+          face,
+          thinker,
+          {
+            onState: setState,
+            onTranscript: (text, final) => setTranscript({ text, final }),
+            onReply: (reply) => setReplies((all) => [...all.slice(-9), reply]),
+            onError: setError,
+          },
+          deepgram(current.deepgram),
+        );
+        conversationRef.current = conversation;
+        setStatus("ready");
+        if (current.autoMic && conversation.canListen) {
+          await unlockAudio();
+          await conversation.listen();
+        }
+      } catch (err) {
+        // The face remains usable even if the optional microphone failed.
+        setStatus("ready");
+        setError(err instanceof Error ? err.message : String(err));
       }
-      setFaceName(source.name);
-      const thinker = current.openai
-        ? new Thinker(
-            current.openai,
-            DEFAULT_SYSTEM_PROMPT.replace("{{name}}", AGENT_NAME),
-          )
-        : null;
-      const conversation = new Conversation(
-        face,
-        thinker,
-        {
-          onState: setState,
-          onTranscript: (text, final) => setTranscript({ text, final }),
-          onReply: (reply) => setReplies((all) => [...all.slice(-9), reply]),
-          onError: setError,
-        },
-        deepgram(current.deepgram),
-      );
-      conversationRef.current = conversation;
-      setStatus("ready");
-      if (current.autoMic && conversation.canListen) {
-        await unlockAudio();
-        await conversation.listen();
-      }
-    } catch (err) {
-      // The later face's own `show` reports how it went.
-      if (err instanceof FaceReplaced) return;
-      setStatus("failed");
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  }, []);
+    },
+    [display],
+  );
+
+  useEffect(() => display.connect(setError), [display]);
 
   // Boot: the canvas, the keys, the first face.
   useEffect(() => {
@@ -109,11 +148,15 @@ export default function App() {
       await mountCanvas(canvas);
       const loaded = await loadKeys();
       if (cancelled) return;
+      const request = ++selection.current;
       setKeys(loaded);
       try {
         const source = await initialGlb();
-        if (!cancelled) await show(source, loaded);
+        if (cancelled || request !== selection.current) return;
+        opening.current = show(source, loaded);
+        await opening.current;
       } catch (err) {
+        if (cancelled || request !== selection.current) return;
         setStatus("no face");
         setError(err instanceof Error ? err.message : String(err));
       }
@@ -133,9 +176,33 @@ export default function App() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const pick = async (file: File | undefined) => {
+  const pick = (file: File | undefined) => {
     if (!file || !keys) return;
-    await show(await fileGlb(file), keys);
+    const request = ++selection.current;
+    opening.current = opening.current.then(async () => {
+      if (request !== selection.current) return;
+      try {
+        const source = await fileGlb(file);
+        if (request === selection.current) await show(source, keys);
+      } catch (err) {
+        if (request !== selection.current) return;
+        setStatus(faceRef.current ? "ready" : "failed");
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    });
+  };
+
+  const previewControls = () => {
+    if (!legacy || !keys || status !== "ready") return;
+    const request = ++selection.current;
+    opening.current = opening.current.then(async () => {
+      if (request !== selection.current) return;
+      try {
+        await show({ name: legacy.name, bytes: legacy.offer.preview() }, keys);
+      } catch (err) {
+        setError(String(err));
+      }
+    });
   };
 
   const toggleMic = async () => {
@@ -150,7 +217,7 @@ export default function App() {
   const sayTyped = async () => {
     const conversation = conversationRef.current;
     const text = typed.trim();
-    if (!conversation || !text) return;
+    if (!conversation || !text || status !== "ready") return;
     setTyped("");
     await unlockAudio();
     await conversation.turn(text);
@@ -181,7 +248,10 @@ export default function App() {
               type="file"
               accept=".glb"
               className="hidden"
-              onChange={(e) => void pick(e.target.files?.[0])}
+              onChange={(e) => {
+                pick(e.target.files?.[0]);
+                e.target.value = "";
+              }}
             />
           </label>
         </div>
@@ -194,9 +264,28 @@ export default function App() {
       </header>
 
       <footer className="pointer-events-none absolute bottom-0 left-0 flex w-full flex-col gap-2 p-3 text-sm">
+        {legacy && (
+          <div className="pointer-events-auto flex flex-wrap items-center gap-2 bg-neutral-900 px-3 py-2 text-sm">
+            This older face lacks a standard mapping. Reopen with controls for
+            this session only.
+            <button
+              type="button"
+              className="rounded bg-neutral-700 px-2 py-1"
+              disabled={status !== "ready"}
+              onClick={previewControls}
+            >
+              Use {legacy.offer.label} controls
+            </button>
+          </div>
+        )}
         {error && (
-          <div className="pointer-events-auto rounded bg-red-900/80 px-3 py-2">
-            {error}
+          <div className="pointer-events-auto flex items-start gap-2 rounded bg-red-900/80 px-3 py-2">
+            <div role="alert" className="max-h-16 flex-1 overflow-auto">
+              {error}
+            </div>
+            <button type="button" onClick={() => setError(null)}>
+              dismiss
+            </button>
           </div>
         )}
         {transcript && (

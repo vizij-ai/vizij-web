@@ -245,3 +245,41 @@ test("the face page writes its conversation state while it speaks", async ({
     `page errors: ${pageErrors.map((e) => e.message).join("; ")}`,
   ).toHaveLength(0);
 });
+
+test("a failed replacement keeps the displayed face controllable", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.goto(demoUrl(standalone));
+  const ready = page.getByText("ready", { exact: true });
+  await expect(ready).toBeVisible({ timeout: 180_000 });
+  const before = await page.evaluateHandle(
+    () => (window as unknown as { vizijFace: object }).vizijFace,
+  );
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "broken.glb",
+    mimeType: "model/gltf-binary",
+    buffer: Buffer.from("not a GLB"),
+  });
+  await expect(page.getByText(/Could not open broken\.glb/)).toBeVisible({
+    timeout: 45_000,
+  });
+  await expect(ready).toBeVisible();
+  await page.getByRole("button", { name: "happy", exact: true }).click();
+  const result = await page.evaluate((previous) => {
+    const runtime = (
+      window as unknown as {
+        vizijFace: {
+          path(relative: string): string;
+          readValues(keys: string[]): Record<string, { f32: number }>;
+        };
+      }
+    ).vizijFace;
+    const key = runtime.path("standard/vizij/expression/happy");
+    return {
+      same: runtime === previous,
+      weight: runtime.readValues([key])[key].f32,
+    };
+  }, before);
+  expect(result).toEqual({ same: true, weight: 1 });
+});
