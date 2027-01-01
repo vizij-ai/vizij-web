@@ -13,6 +13,7 @@ import { sampleAnimationTracks } from "../sampleAnimation";
 /** One-shot faults the device below plays out, and the calls it saw. */
 const device = {
   startFails: false,
+  graph: undefined as unknown,
   refusePlayer: false,
   rejectStep: false,
   stepWithoutNumber: false,
@@ -38,6 +39,7 @@ vi.mock("@vizij/runtime", async () => {
         device.startFails = false;
         throw new Error("the device did not start");
       }
+      device.graph = args[0];
       const real = await actual.startRuntime(...args);
       const invoke = (method: string, args: Record<string, unknown> = {}) => {
         device.calls.push({ method, args });
@@ -135,6 +137,11 @@ describe("sampleAnimationTracks, when something fails", () => {
       "the device did not start",
     );
     await samplesAgain();
+  });
+
+  it("samples without running the default sensor passthrough", async () => {
+    await samplesAgain();
+    expect(device.graph).toEqual({ nodes: [], edges: [] });
   });
 
   it("unloads the animation when the module refuses its player", async () => {

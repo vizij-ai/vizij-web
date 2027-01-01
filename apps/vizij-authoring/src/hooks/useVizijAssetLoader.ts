@@ -362,6 +362,9 @@ export function useVizijAssetLoader() {
   const [rootId, setRootId] = useState<string | null>(null);
   /** Counts the scene's resets (File > New): each one starts a new scene. */
   const [sceneGeneration, setSceneGeneration] = useState(0);
+  // A load attempt may fail while the previous face remains editable.
+  // Only a published replacement should restore per-face export settings.
+  const [assetRevision, setAssetRevision] = useState(0);
   const [sourceName, setSourceName] = useState<string | null>(null);
   const [assetUrl, setAssetUrl] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -903,16 +906,6 @@ export function useVizijAssetLoader() {
       };
       setIsLoading(true);
       setError(null);
-      setRootId(null);
-      setSourceName(null);
-      setBundle(null);
-      setExportSceneRoot(null);
-      setStoreState({
-        world: {},
-        animatables: {},
-        values: new Map(),
-        elementSelection: [],
-      });
       setFaceLoadProgress((current) => (current < 0.1 ? 0.1 : current));
       setFaceLoadSteps((previous) =>
         updateFaceLoadStatus(previous, {
@@ -1007,7 +1000,15 @@ export function useVizijAssetLoader() {
           }),
         );
 
+        // Keep the current scene and authoring session intact until the
+        // replacement has parsed and we know it has a usable root.
+        setRootId(null);
+        setSourceName(null);
+        setBundle(null);
+        setExportSceneRoot(null);
         setStoreState({
+          world: {},
+          animatables: {},
           values: new Map(),
           elementSelection: [],
         });
@@ -1067,6 +1068,7 @@ export function useVizijAssetLoader() {
         );
 
         setRootId(nextRootId);
+        setAssetRevision((revision) => revision + 1);
         setSourceName(label);
         setBundle(loadedBundle ?? null);
         setExportSceneRoot(scene ?? null);
@@ -1091,14 +1093,16 @@ export function useVizijAssetLoader() {
         setFaceLoadProgress(0.9);
         markFaceLoadMilestone("asset-loaded");
       } catch (err) {
-        if (err === STALE_LOAD_REQUEST) {
+        if (
+          err === STALE_LOAD_REQUEST ||
+          activeLoadRequestRef.current !== requestId ||
+          !isCurrentSessionToken(sessionToken)
+        ) {
           return;
         }
         const message = err instanceof Error ? err.message : String(err);
         setError(message);
         console.error("demo-vizij-render: failed to load Vizij", err);
-        setBundle(null);
-        setExportSceneRoot(null);
         markImportFlowError(activeStepId, { sessionToken });
       } finally {
         if (
@@ -1214,6 +1218,7 @@ export function useVizijAssetLoader() {
   return {
     rootId,
     sceneGeneration,
+    assetRevision,
     sourceName,
     assetUrl,
     setAssetUrl,

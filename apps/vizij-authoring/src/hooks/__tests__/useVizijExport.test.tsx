@@ -150,39 +150,50 @@ vi.mock("@vizij/runtime", async () => ({
   channelKeys: vi.fn(async (_document: unknown, channels: string[]) =>
     channels.map((channel) => `rig/face/${channel}`),
   ),
-  startRuntime: vi.fn(async (graph?: unknown) => {
-    if (graph === undefined) {
-      const actual =
-        await vi.importActual<typeof import("@vizij/runtime")>(
-          "@vizij/runtime",
-        );
-      return actual.startRuntime();
-    }
-    let staged = 0;
-    let output = 0;
-    return {
-      behaviorError: undefined,
-      setValue: (_path: string, value: { float?: number }) => {
-        staged = typeof value?.float === "number" ? value.float : 0;
-      },
-      step: () => {
-        output = staged;
-      },
-      readValues: (paths: string[]) =>
-        Object.fromEntries(
-          paths.map((path) => [
-            path,
-            // A joined vector, in the shape the runtime actually returns.
-            // Verified against a real device: `readValues` gives
-            // `{ f32s: [x, y, z] }`, not the `{ vec3: { x, y, z } }` this
-            // mock used to claim — which no runtime ever emitted, so the
-            // mock was asserting against a fiction.
-            path === BAKE_ANIMATABLE_ID ? { f32s: [0, output, 0] } : null,
-          ]),
-        ),
-      dispose: () => {},
-    };
-  }),
+  startRuntime: vi.fn(
+    async (
+      graph?: Parameters<typeof import("@vizij/runtime").startRuntime>[0],
+    ) => {
+      if (
+        graph === undefined ||
+        (typeof graph === "object" &&
+          graph &&
+          "nodes" in graph &&
+          Array.isArray(graph.nodes) &&
+          graph.nodes.length === 0)
+      ) {
+        const actual =
+          await vi.importActual<typeof import("@vizij/runtime")>(
+            "@vizij/runtime",
+          );
+        return actual.startRuntime(graph);
+      }
+      let staged = 0;
+      let output = 0;
+      return {
+        behaviorError: undefined,
+        setValue: (_path: string, value: { float?: number }) => {
+          staged = typeof value?.float === "number" ? value.float : 0;
+        },
+        step: () => {
+          output = staged;
+        },
+        readValues: (paths: string[]) =>
+          Object.fromEntries(
+            paths.map((path) => [
+              path,
+              // A joined vector, in the shape the runtime actually returns.
+              // Verified against a real device: `readValues` gives
+              // `{ f32s: [x, y, z] }`, not the `{ vec3: { x, y, z } }` this
+              // mock used to claim — which no runtime ever emitted, so the
+              // mock was asserting against a fiction.
+              path === BAKE_ANIMATABLE_ID ? { f32s: [0, output, 0] } : null,
+            ]),
+          ),
+        dispose: () => {},
+      };
+    },
+  ),
 }));
 
 vi.mock("../../utils/bundleAudit", () => ({
@@ -456,6 +467,94 @@ describe("useVizijExport", () => {
     });
     hook.unmount();
   });
+
+  it.each([
+    [null, "idle", "idle", undefined],
+    ["playing", "idle", "playing", undefined],
+    ["playing", "idle", undefined, null],
+    ["playing", "playing", "idle", "idle"],
+    ["playing", "idle", undefined, "removed"],
+    [null, "removed", undefined, undefined],
+  ] as const)(
+    "saves preview %s with imported startup %s",
+    async (activeMotionGraphId, imported, expected, startupProgram) => {
+      mockedBuildRigGraphSpec.mockReturnValue({
+        spec: { nodes: [{ id: "n1", type: "input" }] } as GraphSpec,
+        summary: { faceId: "face", inputs: [], outputs: [], bindings: [] },
+        issues: { fatal: [], warnings: [], info: [] },
+        ir: { graph: { nodes: [{ id: "ir1" }] } },
+      } as unknown as ReturnType<typeof buildRigGraphSpec>);
+      mockedNormalizeGraphSpec.mockResolvedValue({
+        nodes: [{ id: "n1", type: "input" }],
+      } as GraphSpec);
+      const profiles = [{ id: "face", version: "1", keys: [] }];
+      const speechConfig = {
+        voice: "local",
+        agentName: "Quori",
+        autoActivateMic: true,
+      };
+      const overrides: Record<string, string> = activeMotionGraphId
+        ? {
+            vizij_speech_voice: "edited",
+            vizij_speech_auto_activate_mic: "false",
+          }
+        : {};
+      vi.stubGlobal("localStorage", {
+        getItem: (key: string) => overrides[key] ?? null,
+      });
+      const hook = renderHook(
+        createOptions({
+          loadedBundle: {
+            version: 1,
+            profiles,
+            metadata: {
+              activeMotionGraphId: imported,
+              speechConfig,
+              externalRig: {
+                revision: 4,
+                channels: ["jaw", "brow"],
+                scale: -0.25,
+              },
+              bakedAnimations: [{ animationIndex: 555 }],
+              inheritedAnimations: false,
+              previousExportedAt: "stale",
+            },
+          },
+          startupProgram,
+          activeMotionGraphId,
+          authoredMotionGraphs: ["idle", "playing"].map((id) => ({
+            id,
+            spec: { nodes: [{ id: "n" }], edges: [] },
+          })),
+        }),
+      );
+      try {
+        await act(async () => {
+          await hook.result.current?.exportGlb();
+        });
+      } finally {
+        hook.unmount();
+        vi.unstubAllGlobals();
+      }
+      const bundle = mockedExportScene.mock.calls[0]?.[1]?.bundle;
+      expect(bundle?.metadata?.externalRig).toEqual({
+        revision: 4,
+        channels: ["jaw", "brow"],
+        scale: -0.25,
+      });
+      expect(bundle?.metadata?.bakedAnimations).not.toEqual([
+        { animationIndex: 555 },
+      ]);
+      expect(bundle?.metadata?.previousExportedAt).not.toBe("stale");
+      expect(bundle?.metadata?.activeMotionGraphId).toBe(expected);
+      expect(bundle?.metadata?.speechConfig).toEqual(
+        activeMotionGraphId
+          ? { ...speechConfig, voice: "edited", autoActivateMic: false }
+          : speechConfig,
+      );
+      expect(bundle?.profiles).toEqual(profiles);
+    },
+  );
 
   it("exports the face's versions into the bundle, which reads them back", async () => {
     mockedBuildRigGraphSpec.mockReturnValue({

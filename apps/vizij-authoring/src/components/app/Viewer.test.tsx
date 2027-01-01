@@ -346,6 +346,23 @@ describe("Viewer", () => {
     expect(device.hold).toHaveBeenCalledWith(["jaw:x"]);
   });
 
+  it("applies persistent inspector locks to a replacement runtime", async () => {
+    const binding = createBindingAuthoringStore({
+      lockedInspectorTargetIds: new Set(["jaw:x"]),
+    });
+    const { rerender } = renderViewer({}, { binding });
+    await settle();
+    const newHold = vi.fn();
+    try {
+      face.runtime = { ...device, hold: newHold };
+      rerender({ showSelectionGlow: true });
+      await settle();
+      expect(newHold).toHaveBeenCalledWith(["jaw:x"]);
+    } finally {
+      face.runtime = device;
+    }
+  });
+
   it("resets managed input IDs to their defaults", () => {
     const applyStandardInputBatch = vi.fn();
     const binding = createBindingAuthoringStore({

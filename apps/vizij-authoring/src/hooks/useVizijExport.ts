@@ -12,7 +12,6 @@ import {
   type ToneMappingMode,
 } from "@vizij/render";
 import {
-  buildRigGraphSpec,
   type BindingMap,
   type InputBindingMap,
 } from "@vizij/node-graph-authoring";
@@ -72,6 +71,7 @@ import {
   clipIrToBundleAnimationEntry,
   findCanonicalAuthoredTimelineConflict,
 } from "../utils/animationClipCompiler";
+import { buildAuthoringRig } from "./rigController/importedBlend";
 import {
   buildPoseComposeModeByInputId,
   withPipelineConfigBuildOptions,
@@ -125,6 +125,7 @@ interface UseVizijExportOptions {
     string,
     { source?: "auto" | "custom" | "preset"; root?: string }
   >;
+  importedRig?: GraphSpec | null;
   pipelineMetadataV1?: VizijPipelineMetadataV1 | null;
   pipelineConfigByInputId?: PipelineConfigByInputId;
   featureLabelOverrides: Record<string, string>;
@@ -134,6 +135,8 @@ interface UseVizijExportOptions {
   poseRig: PoseRigExportState;
   authoredMotionGraphs?: MotionGraphExportEntry[];
   getMotionGraphSpec?: () => { nodes: unknown[]; edges: unknown[] } | null;
+  /** undefined follows playback and imported startup. null explicitly suppresses both. */
+  startupProgram?: string | null;
   activeMotionGraphId?: string | null;
   onExportGlbComplete?: () => void;
 }
@@ -593,6 +596,7 @@ export function useVizijExport(
     standardInputsById,
     validOutputTargets,
     standardInputMetadataById,
+    importedRig,
     pipelineMetadataV1,
     pipelineConfigByInputId,
     featureLabelOverrides,
@@ -602,6 +606,7 @@ export function useVizijExport(
     poseRig,
     authoredMotionGraphs,
     getMotionGraphSpec,
+    startupProgram,
     activeMotionGraphId,
     onExportGlbComplete,
   } = options;
@@ -648,7 +653,7 @@ export function useVizijExport(
         ? (pipelineMetadataForExport.byInputId as PipelineConfigByInputId)
         : pipelineConfigByInputId;
 
-    const graphResult = buildRigGraphSpec(
+    const graphResult = buildAuthoringRig(
       withPipelineConfigBuildOptions(
         {
           faceId: exportFaceId,
@@ -664,6 +669,7 @@ export function useVizijExport(
         pipelineConfigByInputIdForExport,
         pipelineMetadataForExport,
       ),
+      importedRig,
     );
 
     const specPayload = cloneSerializable(graphResult.spec);
@@ -681,6 +687,7 @@ export function useVizijExport(
     graphFileName,
     inputBindings,
     pipelineConfigByInputId,
+    importedRig,
     pipelineMetadataV1,
     standardInputsById,
     standardInputMetadataById,
@@ -872,6 +879,7 @@ export function useVizijExport(
           standardInputsById,
           featureLabelOverrides,
           inputMetadata: standardInputMetadataById,
+          importedRig,
           pipelineMetadataV1,
           pipelineConfigByInputId,
           poseGraphSpecForExport,
@@ -919,16 +927,23 @@ export function useVizijExport(
           }
         }
 
+        // An idle preview does not clear the imported startup program.
+        // Resolve only against the final graph set, after edits and removals.
+        const startupId =
+          startupProgram === undefined
+            ? (activeMotionGraphId ??
+              loadedBundle?.metadata?.activeMotionGraphId)
+            : startupProgram;
         if (
-          bundle &&
-          activeMotionGraphId &&
+          typeof startupId === "string" &&
+          startupId &&
           bundle.graphs?.some(
-            (g) => g.kind === "motiongraph" && g.id === activeMotionGraphId,
+            (g) => g.kind === "motiongraph" && g.id === startupId,
           )
         ) {
           bundle = {
             ...bundle,
-            metadata: { ...bundle.metadata, activeMotionGraphId },
+            metadata: { ...bundle.metadata, activeMotionGraphId: startupId },
           };
         }
       }
@@ -1189,6 +1204,7 @@ export function useVizijExport(
     alertDialog,
     animatableComponents,
     animatables,
+    startupProgram,
     activeMotionGraphId,
     authoredMotionGraphs,
     bindings,
@@ -1203,6 +1219,7 @@ export function useVizijExport(
     loadedBundle,
     onExportGlbComplete,
     pipelineConfigByInputId,
+    importedRig,
     pipelineMetadataV1,
     poseRig,
     rootId,
@@ -1443,6 +1460,7 @@ interface BuildVizijBundleOptions {
     string,
     { source?: "auto" | "custom" | "preset"; root?: string }
   >;
+  importedRig?: GraphSpec | null;
   pipelineMetadataV1?: VizijPipelineMetadataV1 | null;
   pipelineConfigByInputId?: PipelineConfigByInputId;
   poseGraphSpecForExport?: GraphSpec | null;
@@ -1538,8 +1556,9 @@ function collectSpeechConfigFromLocalStorage(): VizijSpeechConfig | null {
     const mode = localStorage.getItem("vizij_speech_mode") as
       "echo" | "conversation" | null;
     const systemPrompt = localStorage.getItem("vizij_speech_system_prompt");
-    const autoActivateMic =
-      localStorage.getItem("vizij_speech_auto_activate_mic") === "true";
+    const autoActivateMic = localStorage.getItem(
+      "vizij_speech_auto_activate_mic",
+    );
 
     // Only create config if at least one setting has been configured
     const hasAnyValue =
@@ -1563,7 +1582,9 @@ function collectSpeechConfigFromLocalStorage(): VizijSpeechConfig | null {
     if (voice) config.voice = voice;
     if (mode) config.mode = mode;
     if (systemPrompt) config.systemPrompt = systemPrompt;
-    if (autoActivateMic) config.autoActivateMic = true;
+    // An explicit opt-out must override a face that enables the microphone.
+    if (autoActivateMic !== null)
+      config.autoActivateMic = autoActivateMic === "true";
     return config;
   } catch {
     return null;
@@ -1590,6 +1611,7 @@ function buildVizijBundle(
     standardInputsById,
     featureLabelOverrides,
     inputMetadata,
+    importedRig,
     pipelineMetadataV1,
     pipelineConfigByInputId,
   } = options;
@@ -1613,7 +1635,7 @@ function buildVizijBundle(
       : pipelineConfigByInputId;
 
   const exportTimestamp = new Date().toISOString();
-  const rigGraphResult = buildRigGraphSpec(
+  const rigGraphResult = buildAuthoringRig(
     withPipelineConfigBuildOptions(
       {
         faceId: exportFaceId,
@@ -1629,6 +1651,7 @@ function buildVizijBundle(
       pipelineConfigByInputIdForExport,
       pipelineMetadataForExport,
     ),
+    importedRig,
   );
 
   const rigIrGraph = rigGraphResult.ir?.graph
@@ -1767,7 +1790,22 @@ function buildVizijBundle(
     (left, right) => left.id.localeCompare(right.id),
   );
 
+  // Metadata is open-ended. Preserve other tools' entries, but never
+  // revive a cleared startup program, version or obsolete bake index.
+  const carriedMetadata = { ...loadedBundle?.metadata };
+  for (const field of [
+    "hardwareVersion",
+    "softwareVersion",
+    "previousExportedAt",
+    "inheritedAnimations",
+    "bakedAnimations",
+    "activeMotionGraphId",
+    "speechConfig",
+  ]) {
+    delete carriedMetadata[field];
+  }
   const bundleMetadata: Record<string, unknown> = {
+    ...carriedMetadata,
     faceId: exportFaceId,
     ...faceVersionsMetadata(options.faceVersions),
     source: sourceName ?? null,
@@ -1787,7 +1825,17 @@ function buildVizijBundle(
   bundleMetadata.authoredAnimationClips = authoredAnimationEntries.length;
   bundleMetadata.animationPayloadCount = mergedAnimations.length;
 
-  if (options.speechConfig) {
+  const importedSpeech = loadedBundle?.metadata?.speechConfig;
+  if (
+    importedSpeech &&
+    typeof importedSpeech === "object" &&
+    !Array.isArray(importedSpeech)
+  ) {
+    bundleMetadata.speechConfig = {
+      ...importedSpeech,
+      ...options.speechConfig,
+    };
+  } else if (options.speechConfig) {
     bundleMetadata.speechConfig = options.speechConfig;
   }
 
@@ -1795,6 +1843,7 @@ function buildVizijBundle(
     version: 1,
     exportedAt: exportTimestamp,
     graphs,
+    profiles: loadedBundle?.profiles,
     poses: poseConfig
       ? {
           config: poseConfig,

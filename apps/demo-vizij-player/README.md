@@ -4,6 +4,13 @@ A showcase for Vizij face exports: load one face GLB, inspect the rig, poses,
 animations and programs its bundle carries, and drive each of them from
 panels built out of what the GLB declares.
 
+## Checking direct inputs
+
+The demo's direct controls run with the standard adaptation excluded. A working
+direct control confirms that the corresponding rig path responds. Use the
+Authoring app's **Control paths** view to inspect standard mappings, then
+verify their visible effects in a host that loads the adaptation.
+
 ## What This Demo Teaches
 
 `demo-vizij-player` is the reference consumer of

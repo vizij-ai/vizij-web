@@ -64,7 +64,21 @@ export function DiagnosticsPanel({ summary }: { summary: DemoBundleSummary }) {
           <p className="diagnostic-copy">
             The graphs the bundle carries, by kind and id
             (`describe(glb).graphs`). The face composes its rig, pose driver and
-            poses here; its programs run on demand.
+            poses here. Its programs run on demand.
+          </p>
+          <p className="diagnostic-copy">
+            Direct control mode. These panels write rig inputs and pose weights
+            {prefix ? (
+              <>
+                {" "}
+                under <code>{prefix}</code>
+              </>
+            ) : null}
+            .
+            {summary.graphKinds.includes("standard-adaptation")
+              ? " The embedded standard adaptation is inactive here. To test standard commands, load the face with its default graphs."
+              : " No standard adaptation is embedded."}{" "}
+            Pause competing programs before testing a control.
           </p>
           <div className="badge-row">
             {summary.graphKinds.map((kind) => (
@@ -152,7 +166,9 @@ export function DiagnosticsPanel({ summary }: { summary: DemoBundleSummary }) {
               ) : null}
             </ul>
           ) : (
-            <div className="panel-empty compact">No errors.</div>
+            <div className="panel-empty compact">
+              No load or behavior errors reported.
+            </div>
           )}
         </div>
       </div>

@@ -1,7 +1,6 @@
 import { useCallback, useRef } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
-  buildRigGraphSpec,
   type AnimatableBinding,
   type BindingMap,
   type InputBindingMap,
@@ -50,8 +49,10 @@ import {
   withPipelineConfigBuildOptions,
 } from "./rigController/rigGraphCompiler";
 import type { FaceLoadPhaseUpdate } from "./useVizijAssetLoader";
+import { buildAuthoringRig } from "./rigController/importedBlend";
 
 interface UseRigGraphImportOptions {
+  setImportedRig?: (spec: GraphSpec) => void;
   faceId: string;
   animatables: VizijData["animatables"];
   animatableComponents: AnimComponent[];
@@ -360,6 +361,7 @@ export function useRigGraphImport({
   setSelectedStandardInputRoots,
   setSelectedStandardInputSubgroups,
   setLockedInspectorTargetIds,
+  setImportedRig,
   setPipelineMetadataV1,
   poseConfig,
   setFaceId,
@@ -537,7 +539,7 @@ export function useRigGraphImport({
         if (!loadedFaceId && importedFaceId) {
           setFaceId(importedFaceId);
         }
-        const rebuiltGraph = buildRigGraphSpec(
+        const rebuiltGraph = buildAuthoringRig(
           withPipelineConfigBuildOptions(
             {
               faceId: resolvedFaceId,
@@ -555,6 +557,7 @@ export function useRigGraphImport({
             importedPipelineConfigByInputId,
             importedPipelineMetadataV1,
           ),
+          spec,
         );
         const rebuiltIssueEntries = Object.entries(rebuiltGraph.issues.byTarget)
           .flatMap(([targetId, issues]) =>
@@ -917,6 +920,7 @@ export function useRigGraphImport({
         setBindings(rehydrated.bindings);
         setInputBindings(rehydrated.inputBindings);
         setLockedInspectorTargetIds(importedLockedInspectorTargetIds);
+        setImportedRig?.(spec);
         setPipelineMetadataV1(importedPipelineMetadataV1);
         setSelectedStandardInputRoots([]);
         setSelectedStandardInputSubgroups([]);
@@ -978,6 +982,7 @@ export function useRigGraphImport({
       setBindings,
       setInputBindings,
       setLockedInspectorTargetIds,
+      setImportedRig,
       setPipelineMetadataV1,
       poseConfig,
       setSelectedStandardInputRoots,

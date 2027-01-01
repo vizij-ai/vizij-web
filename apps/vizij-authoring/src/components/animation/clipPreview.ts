@@ -5,7 +5,7 @@ import type { AnimationTrack } from "../../state/animationStore";
  * The input values an animation produces at one time.
  *
  * Scrubbing moves the face, not only the playhead: while playback is stopped
- * nothing else drives the rig, so the preview writes the rig inputs directly
+ * the preview holds the sampled rig inputs against other writers, using
  * — the path the Inputs sliders use — with the values Arora's animation
  * module plays at that time (`sampleAnimationTracks`), read from a player of
  * the sampler's own rather than from the face's playback, whose transport
@@ -72,9 +72,9 @@ export function latestScrubPreview(options: {
   /** Read when the values arrive. */
   isPlaying: () => boolean;
   onError: (error: unknown) => void;
-}): (time: number) => Promise<void> {
+}) {
   let latest = 0;
-  return async (time) => {
+  const preview = async (time: number) => {
     const request = ++latest;
     try {
       const values = await options.sample(time);
@@ -85,4 +85,9 @@ export function latestScrubPreview(options: {
       options.onError(error);
     }
   };
+  return Object.assign(preview, {
+    cancel: () => {
+      latest++;
+    },
+  });
 }

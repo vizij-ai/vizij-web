@@ -45,6 +45,28 @@ describe("PoseRigStore", () => {
     expect(state.neutralMode).toBe("face-default");
   });
 
+  it("keeps pose authorship through an edit and clears it on the next import", () => {
+    const store = createPoseRigStore();
+    const config: PoseRigConfigFile = {
+      version: 1,
+      faceId: "face",
+      neutralInputs: {},
+      poses: [makePose("pose_keep", "Keep")],
+    };
+    const source = { author: "Workshop", createdAt: "2026-03-01T00:00:00Z" };
+    store.getState().importConfig({
+      ...config,
+      metadata: { ...source, updatedAt: source.createdAt },
+    });
+    store.getState().createPose("Smile");
+    expect(store.getState().poseConfigDraft?.metadata).toMatchObject(source);
+    expect(store.getState().poseIrDraft?.metadata).toMatchObject(source);
+    store.getState().importConfig(config);
+    store.getState().createPose("New");
+    expect(store.getState().poseConfigDraft?.metadata?.author).toBeUndefined();
+    expect(store.getState().poseIrDraft?.metadata?.author).toBeUndefined();
+  });
+
   it("creates a pose", () => {
     const store = createPoseRigStore();
     store.getState().createPose("Test Pose");

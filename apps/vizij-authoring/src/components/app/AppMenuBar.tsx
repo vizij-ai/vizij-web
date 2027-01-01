@@ -1,5 +1,5 @@
 import React from "react";
-import type { ToneMappingMode } from "@vizij/render";
+import type { ToneMappingMode, VizijBundleExtension } from "@vizij/render";
 import { TONE_MAPPING_MODES, TONE_MAPPING_LABELS } from "@vizij/render";
 import {
   MenuBar,
@@ -21,6 +21,7 @@ import type {
   RotationDisplayMode,
 } from "../../state/AuthoringUiProvider";
 import { cn } from "../../utils/cn";
+import { ControlRoutes } from "./ControlRoutes";
 
 type AuthoringSurfaceMenuTarget =
   "starred" | "variables" | "poses" | "pose-groups" | "animations" | "programs";
@@ -72,6 +73,7 @@ interface AppMenuBarProps {
   onRemoveProfile: (id: string) => void;
   /** Whether the open GLB carries a standard adaptation. */
   standardAdaptationEmbedded: boolean;
+  controlBundle?: VizijBundleExtension | null;
   /** Add (`enabled`) or remove the standard adaptation in the open GLB. */
   onToggleStandardAdaptation: (enabled: boolean) => void;
   /** Download the embedded adaptation as JSON, verbatim. */
@@ -129,6 +131,7 @@ export function AppMenuBar({
   onExportProfileJson,
   onRemoveProfile,
   standardAdaptationEmbedded,
+  controlBundle,
   onToggleStandardAdaptation,
   onExportStandardAdaptationJson,
   onReplaceStandardAdaptationJson,
@@ -752,6 +755,7 @@ export function AppMenuBar({
         {saveReason.description}
       </span>
 
+      {controlBundle && <ControlRoutes bundle={controlBundle} />}
       <div className="flex-1" />
       <ThemeToggle theme={theme} onToggle={toggleTheme} className="mr-2" />
     </MenuBar>

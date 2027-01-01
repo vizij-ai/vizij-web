@@ -1,3 +1,4 @@
+import type { GraphSpec } from "@vizij/node-graph";
 import { createContext, useContext, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type {
@@ -56,6 +57,7 @@ export interface BindingAuthoringState {
   rigImportRevision: number;
   rigOutputLookup: Map<string, StandardRigInput>;
   validOutputTargets: Set<string>;
+  importedRig?: GraphSpec | null;
   pipelineMetadataV1: VizijPipelineMetadataV1 | null;
   pipelineConfigByInputId: VizijPipelineConfigMap;
   inputValues: StandardInputValues;
@@ -73,7 +75,7 @@ export interface BindingAuthoringState {
   applyStandardInputBatch: (
     updates: Record<string, number>,
     options?: { replace?: boolean; source?: "manual" | "timeline" },
-  ) => void;
+  ) => void | (() => void);
   handleResetAllInputValues: () => void;
   handleClearCachedState: () => void;
   handleBindingInputChange: (

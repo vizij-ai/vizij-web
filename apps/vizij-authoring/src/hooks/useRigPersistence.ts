@@ -72,6 +72,7 @@ interface UseRigPersistenceOptions {
   >;
   setFeatureFlags: Dispatch<SetStateAction<FeatureFlagState>>;
   setGraphInsights: Dispatch<SetStateAction<PersistedGraphInsight | null>>;
+  setImportedRig?: (spec: null) => void;
   setPipelineMetadataV1: Dispatch<
     SetStateAction<VizijPipelineMetadataV1 | null>
   >;
@@ -120,6 +121,7 @@ export function useRigPersistence({
   setStandardInputSchema: _setStandardInputSchema,
   setFeatureFlags,
   setGraphInsights,
+  setImportedRig,
   setPipelineMetadataV1,
   updateInputValues,
   pendingInputBindingDefinitionsRef,
@@ -266,6 +268,7 @@ export function useRigPersistence({
     setSelectedStandardInputSubgroups([]);
     setLockedInspectorTargetIds(new Set());
     setFeatureLabelOverrides({});
+    setImportedRig?.(null);
     setPipelineMetadataV1(null);
     setTimeout(() => {
       skipPersistRef.current = false;
@@ -282,6 +285,7 @@ export function useRigPersistence({
     setCustomInputs,
     setFeatureLabelOverrides,
     setInputBindings,
+    setImportedRig,
     setPipelineMetadataV1,
     setSelectedStandardInputRoots,
     setSelectedStandardInputSubgroups,
@@ -380,6 +384,7 @@ export function useRigPersistence({
         ...(persisted.featureFlags ?? {}),
       });
       setGraphInsights(persisted.graphInsights ?? null);
+      setImportedRig?.(null);
       setPipelineMetadataV1(persisted.pipelineMetadataV1 ?? null);
       pendingInputBindingDefinitionsRef.current =
         persisted.inputBindingDefinitions ??
@@ -404,6 +409,7 @@ export function useRigPersistence({
       setFeatureLabelOverrides({});
       setFeatureFlags({ ...FEATURE_FLAG_DEFAULTS });
       setGraphInsights(null);
+      setImportedRig?.(null);
       setPipelineMetadataV1(null);
       pendingInputBindingDefinitionsRef.current = null;
       setInputBindings({});
@@ -429,6 +435,7 @@ export function useRigPersistence({
     setFeatureLabelOverrides,
     setGraphInsights,
     setLockedInspectorTargetIds,
+    setImportedRig,
     setPipelineMetadataV1,
     setInputBindings,
     setSelectedStandardInputRoots,
