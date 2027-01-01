@@ -23,7 +23,8 @@ export interface VizijRuntimeContextValue {
    * operation is called on it. `null` until the first load completes. */
   runtime: Runtime | null;
   /** `describe(glb)`: what the face's GLB declares — poses, rig inputs,
-   * programs, animations, metadata, bounds. `null` until read. */
+   * programs, animations, metadata, bounds. Stays with the active
+   * runtime during replacement and is `null` when there is no runtime. */
   description: VizijDescription | null;
 }
 

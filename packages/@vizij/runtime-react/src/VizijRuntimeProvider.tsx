@@ -69,6 +69,7 @@ const NO_FACE: Loaded = {
 /** The face shown, and the App it was loaded into. */
 interface Shown {
   runtime: Runtime;
+  description: VizijDescription;
   app: VizijHandle;
 }
 
@@ -92,7 +93,12 @@ function takeDown(
   app.unload(vizijId);
   shown?.runtime.dispose();
   for (const orphan of left) orphan.runtime.dispose();
-  if (shown) setLoaded((previous) => ({ ...previous, runtime: null }));
+  if (shown)
+    setLoaded((previous) => ({
+      ...previous,
+      runtime: null,
+      description: null,
+    }));
 }
 
 /** `promise`'s outcome, or `undefined` as soon as `signal` aborts first. */
@@ -203,6 +209,9 @@ export function VizijRuntimeProvider({
    * App may still show: freed once a later load replaces them, or at
    * teardown, since a device is disposed only once its face is gone. */
   const orphans = useRef<Shown[]>([]);
+  // An invalid replacement can fail before the App answers the prior load.
+  // In that case its late answer becomes the face shown after the failure.
+  const failedInstance = useRef<string | null>(null);
   const listeners = useRef(new Set<(changes: VizijChanges) => void>());
   const source = useMemo<VizijChangeSource>(
     () => ({
@@ -230,6 +239,7 @@ export function VizijRuntimeProvider({
   // Unmounting, or moving to another id, takes the face down.
   useEffect(
     () => () => {
+      failedInstance.current = null;
       // A load still under way is cancelled now: the App rejects it, rather
       // than leaving the teardown to wait for an answer that may be slow.
       inFlight.current?.app.unload(inFlight.current.vizijId);
@@ -246,6 +256,7 @@ export function VizijRuntimeProvider({
     const cancelled = () => load.signal.aborted;
     queue.current = queue.current.then(async () => {
       if (cancelled()) return;
+      failedInstance.current = null;
       const face = latest.current.glb;
       if (face === null) {
         // No face: cancel a load still under way, and take down the one
@@ -271,7 +282,6 @@ export function VizijRuntimeProvider({
         setVizijProgress(vizijId, { stage: "load" });
         const description = await describe(bytes);
         if (cancelled()) return;
-        setLoaded((previous) => ({ ...previous, description }));
         const app = await vizijHandle();
         if (cancelled()) return;
         const mine = ++started.current;
@@ -286,12 +296,12 @@ export function VizijRuntimeProvider({
         // nor a teardown, which unloads it.
         const next = await unlessAborted(loading, load.signal);
         if (next === undefined) {
-          abandon(loading, mine, app);
+          abandon(loading, mine, app, description);
           return;
         }
         setVizijProgress(vizijId, { stage: "draw" });
         const previous = current.current;
-        current.current = { runtime: next, app };
+        current.current = { runtime: next, app, description };
         // A load of the content already shown hands back the device showing
         // it, which stays live.
         if (previous && previous.runtime !== next) {
@@ -306,35 +316,40 @@ export function VizijRuntimeProvider({
         for (const orphan of replaced) {
           if (orphan.runtime !== next) orphan.runtime.dispose();
         }
-        setLoaded((state) => ({ ...state, runtime: next }));
+        setLoaded((state) => ({ ...state, runtime: next, description }));
         if (!(await drawn(vizijId, load.signal))) return;
         setLoaded((state) => ({ ...state, status: "ready" }));
       } catch (error) {
         if (cancelled()) return;
-        // A failed load leaves the instance showing the face it was to
-        // replace. When loads abandoned before it were answered, that is the
-        // face of the last of them, not the one this provider last adopted:
-        // adopt it, so the context names the device whose face shows and the
-        // pacing runs it again.
-        const showing = orphans.current.pop();
-        if (showing) {
-          for (const orphan of orphans.current) orphan.runtime.dispose();
-          orphans.current = [];
-          const previous = current.current;
-          current.current = showing;
-          if (previous) {
-            tweens.cancelAll();
-            previous.runtime.stop();
-            previous.runtime.dispose();
-          }
-          setLoaded((state) => ({ ...state, runtime: showing.runtime }));
-        }
+        failedInstance.current = vizijId;
+        adoptAfterFailure();
         const failure =
           error instanceof Error ? error : new Error(String(error));
         setVizijProgress(vizijId, { stage: "failed", error: failure });
         setLoaded((state) => ({ ...state, status: "error", error: failure }));
       }
     });
+    // The App answers loads in order. When the latest request has failed,
+    // follow the last successful answer even if it came after the error.
+    function adoptAfterFailure() {
+      const showing = orphans.current.pop();
+      if (showing) {
+        for (const orphan of orphans.current) orphan.runtime.dispose();
+        orphans.current = [];
+        const previous = current.current;
+        current.current = showing;
+        if (previous) {
+          tweens.cancelAll();
+          previous.runtime.stop();
+          previous.runtime.dispose();
+        }
+        setLoaded((state) => ({
+          ...state,
+          runtime: showing.runtime,
+          description: showing.description,
+        }));
+      }
+    }
     /** A load abandoned unanswered that the App answers after all: its
      * device is this provider's to free. When the provider shows no face
      * any more, its face is taken down and its device freed at once.
@@ -346,6 +361,7 @@ export function VizijRuntimeProvider({
       loading: Promise<Runtime>,
       mine: number,
       app: VizijHandle,
+      description: VizijDescription,
     ) {
       loading.then(
         (stale) => {
@@ -353,7 +369,8 @@ export function VizijRuntimeProvider({
           stale.stop();
           const wanted = mounted.current && latest.current.glb !== null;
           if (wanted) {
-            orphans.current.push({ runtime: stale, app });
+            orphans.current.push({ runtime: stale, app, description });
+            if (failedInstance.current === vizijId) adoptAfterFailure();
             return;
           }
           if (started.current === mine) app.unload(vizijId);

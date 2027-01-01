@@ -86,7 +86,10 @@ method, and for the keys a composed mapping or a running program writes over.
 - **`useVizijRuntime()`** — the face: `vizijId`, `status` (`loading`,
   `ready`, `error`), `error`, `behaviorError` (the device's standing behavior
   error), `runtime` (the `Runtime`) and `description` (`describe(glb)`: poses,
-  rig inputs, programs, animations, metadata, bounds).
+  rig inputs, programs, animations, metadata, bounds). The description and
+  runtime change together. If a replacement fails, the error describes the
+  failed load and both fields still belong to the face that remains on screen.
+  Both are `null` when no runtime is active.
   `useOptionalVizijRuntime()` returns `null` outside a provider.
 - **`useVizijValues(paths)`** — the current values of `paths`, re-rendering on
   change.
