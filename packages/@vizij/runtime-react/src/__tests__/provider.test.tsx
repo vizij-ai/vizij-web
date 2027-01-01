@@ -121,7 +121,7 @@ afterEach(async () => {
 function Status() {
   const { status, runtime: rt, description, vizijId } = useVizijRuntime();
   return (
-    <span data-testid="status">
+    <span data-testid="status" data-rig={description?.rigPrefix}>
       {status}|{rt ? loaded.indexOf(rt as never) : "-"}|
       {description ? "described" : "-"}|{vizijId}
     </span>
@@ -341,6 +341,29 @@ describe("VizijRuntimeProvider", () => {
     expect(page.listeners.size).toBe(0);
   });
 
+  it("keeps the shown face's description when the next device fails to load", async () => {
+    const slot = (glb: Uint8Array) => (
+      <VizijRuntimeProvider glb={glb} vizijId="hero">
+        <Status />
+      </VizijRuntimeProvider>
+    );
+    const { rerender } = render(slot(bytes(1)));
+    const status = screen.getByTestId("status");
+    await waitFor(() => expect(status.textContent).toMatch(/^ready[|]0/));
+    runtime.describe.mockResolvedValueOnce({ rigPrefix: "rig/hugo/" });
+    app.load.mockRejectedValueOnce(new Error("invalid graph"));
+    rerender(slot(bytes(2)));
+    await waitFor(() => expect(status.textContent).toMatch(/^error[|]0/));
+    expect(status.getAttribute("data-rig")).toBe(DESCRIPTION.rigPrefix);
+    expect(loaded[0].dispose).not.toHaveBeenCalled();
+
+    runtime.describe.mockResolvedValueOnce({ rigPrefix: "rig/hugo/" });
+    rerender(slot(bytes(3)));
+    await waitFor(() => expect(status.textContent).toMatch(/^ready[|]1/));
+    expect(status.getAttribute("data-rig")).toBe("rig/hugo/");
+    expect(loaded[0].dispose).toHaveBeenCalledTimes(1);
+  });
+
   it("reports a failed load", async () => {
     app.load.mockRejectedValueOnce(new Error("no rig"));
     function Failure() {
@@ -473,6 +496,7 @@ describe("a load the App has not answered", () => {
     );
     const { rerender } = render(page(bytes(1)));
     await waitFor(() => expect(app.load).toHaveBeenCalledTimes(1));
+    runtime.describe.mockResolvedValueOnce({ rigPrefix: "rig/hugo/" });
     rerender(page(bytes(2)));
     await waitFor(() => expect(app.load).toHaveBeenCalledTimes(2));
     const stale = new FakeRuntime();
@@ -484,7 +508,37 @@ describe("a load the App has not answered", () => {
     await waitFor(() =>
       expect(screen.getByTestId("status").textContent).toMatch(/^error\|0/),
     );
+    expect(screen.getByTestId("status").getAttribute("data-rig")).toBe(
+      DESCRIPTION.rigPrefix,
+    );
     expect(stale.dispose).not.toHaveBeenCalled();
+  });
+
+  it("adopts a pending face that answers after its replacement already failed", async () => {
+    const page = (glb: Uint8Array) => (
+      <VizijRuntimeProvider glb={glb} vizijId="hero">
+        <Status />
+      </VizijRuntimeProvider>
+    );
+    const { rerender, unmount } = render(page(bytes(1)));
+    const status = screen.getByTestId("status");
+    await waitFor(() => expect(status.textContent).toMatch(/^ready[|]0/));
+    const answer = pendingLoad();
+    runtime.describe.mockResolvedValueOnce({ rigPrefix: "rig/hugo/" });
+    rerender(page(bytes(2)));
+    await waitFor(() => expect(app.load).toHaveBeenCalledTimes(2));
+    app.load.mockRejectedValueOnce(new Error("invalid graph"));
+    rerender(page(bytes(3)));
+    await waitFor(() => expect(status.textContent).toMatch(/^error[|]0/));
+    const shown = new FakeRuntime();
+    loaded.push(shown);
+    await act(async () => answer(shown));
+    expect(status.textContent).toMatch(/^error[|]1/);
+    expect(status.getAttribute("data-rig")).toBe("rig/hugo/");
+    expect(loaded[0].dispose).toHaveBeenCalledTimes(1);
+    expect(shown.dispose).not.toHaveBeenCalled();
+    unmount();
+    await waitFor(() => expect(shown.dispose).toHaveBeenCalledTimes(1));
   });
 
   it("answered after it was cancelled, has its device freed", async () => {
