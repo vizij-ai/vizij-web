@@ -6,6 +6,19 @@ bundled GLB. The app runs faces on the same runtime as a deployed Vizij, so
 what you author is what ships. Why that holds, and what it takes, is in
 [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md#the-face-runs-on-the-deployed-runtime).
 
+## Editing an existing face
+
+Keep the original GLB and any companion files. Work on a copy. Use **Control
+paths** beside Save to inspect the routes from declared inputs to rig outputs.
+If the button reads **Check mapping**, inspect the missing or mismatched path
+before replacing a mapping. Even a connected route can be masked by a running
+program or a weighted animation. Check the visible response and its release.
+
+When an imported neutral differs between readers, compare the face at rest in
+the original host before changing defaults. Check the startup program in the
+export dialog separately from the animation or program you previewed. Reopen
+the exported copy and check its neutral, startup behavior and one movement.
+
 ## Core Workflows
 
 - load a local GLB, URL, bundled GLB, or imported graph payload

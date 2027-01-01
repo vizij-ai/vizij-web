@@ -122,6 +122,28 @@ describe("withPipelineConfigBuildOptions", () => {
 });
 
 describe("resolveRuntimeGraphSpecWithCache", () => {
+  it("never promotes a fatal partial binding build to the last good runtime", () => {
+    const last: RuntimeGraphSpec = { spec: { nodes: [] }, source: "ir" };
+    const compile = vi.fn(() => ({
+      spec: { nodes: [] },
+      issues: ["Binding not found."],
+    }));
+    const build = {
+      spec: { nodes: [] },
+      issues: { fatal: ["Binding not found."], byTarget: {} },
+      ir: { compile },
+    } as unknown as graphAuthoring.BuildGraphResult;
+    const { resolved, nextLastKnownGood } = resolveRuntimeGraphSpecWithCache(
+      build,
+      last,
+    );
+    expect(compile).not.toHaveBeenCalled();
+    expect(resolved.blocked).toBe(true);
+    expect(resolved.warning).toContain("Binding not found.");
+    expect(resolved.runtimeSpec).toBeNull();
+    expect(nextLastKnownGood).toBe(last);
+  });
+
   it("preserves last known good spec when runtime resolution is blocked", () => {
     const lastKnownGood: RuntimeGraphSpec = {
       spec: { nodes: [] } as any,

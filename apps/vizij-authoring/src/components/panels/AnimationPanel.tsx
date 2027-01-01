@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   Pause,
@@ -181,13 +181,9 @@ export function AnimationPanel({
     (state) => state.applyStandardInputBatch,
   );
 
-  // Scrubbing has to move the face, not just the playhead. While the runtime
-  // transport is not driving — which is the whole time playback is stopped —
-  // nothing else writes the rig, so the seek samples the animation and applies
-  // its inputs. `source: "timeline"` because these values come from the
-  // animation rather than from a person moving a slider, and the manual-write
-  // lock must not treat them as a conflict. Only the latest scrub's values
-  // land, and none once playback has started (`latestScrubPreview`).
+  // The face can keep writing pose weights even with transport stopped.
+  // Retire this frame and any pending sample on clip, device or clock changes.
+  const releaseFrame = useRef<(() => void) | void>(undefined);
   const scrubbed = useRef({
     tracks,
     effectivePlaybackState,
@@ -206,15 +202,34 @@ export function AnimationPanel({
           time,
           playbackState: scrubbed.current.effectivePlaybackState,
         }),
-      apply: (values) =>
-        scrubbed.current.applyStandardInputBatch(values, {
-          source: "timeline",
-        }),
+      apply: (values) => {
+        releaseFrame.current = scrubbed.current.applyStandardInputBatch(
+          values,
+          {
+            source: "timeline",
+          },
+        );
+      },
       isPlaying: () => scrubbed.current.effectivePlaybackState === "playing",
       onError: (error) =>
         console.error("[timeline] the scrub preview failed to sample:", error),
     }),
   );
+
+  useLayoutEffect(() => {
+    const cancel = () => {
+      previewClipAt.cancel();
+      releaseFrame.current?.();
+      releaseFrame.current = undefined;
+    };
+    window.addEventListener("blur", cancel);
+    window.addEventListener("pointercancel", cancel, true);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("pointercancel", cancel, true);
+      cancel();
+    };
+  }, [previewClipAt, tracks, effectivePlaybackState, applyStandardInputBatch]);
 
   // Who owns the clock depends on whether the engine is running it.
   //
@@ -252,7 +267,7 @@ export function AnimationPanel({
       transport.step(deltaSeconds);
       return;
     }
-    seek(
+    handleSeek(
       nextStepTime({
         baseTime: currentTime,
         deltaSeconds,

@@ -174,11 +174,29 @@ function buildGraphSpecInternal(
       const inputPath = node.data?.inputPath as string | undefined;
       if (!inputPath) continue;
 
-      const path = inputPath;
+      // Keep imported parameters through a rebuild. Inspector preview
+      // values are temporary and must never become stored defaults.
+      const { importedParams, defaultValue, valueType, min, max } = node.data;
+      const params: Record<string, unknown> = {
+        ...importedParams,
+        path: inputPath,
+      };
+      if (typeof min === "number") params.min = min;
+      if (typeof max === "number") params.max = max;
+      if (typeof defaultValue === "number" && Number.isFinite(defaultValue)) {
+        if (valueType === "bool") params.value = { bool: defaultValue !== 0 };
+        else if (valueType === "i32")
+          params.value = { i32: Math.round(defaultValue) };
+        else
+          params.value =
+            typeof importedParams?.value === "number"
+              ? defaultValue
+              : { f32: defaultValue };
+      }
       specNodes.push({
         id: node.id,
         type: "input",
-        params: { path },
+        params,
       });
       specNodeIds.add(node.id);
     } else {

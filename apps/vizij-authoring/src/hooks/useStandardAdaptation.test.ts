@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import type { VizijBundleExtension, VizijBundleProfile } from "@vizij/render";
 import {
@@ -158,5 +158,44 @@ describe("useStandardAdaptation", () => {
       isAdaptationEntry({ id: "x", kind: STANDARD_ADAPTATION_KIND, spec: {} }),
     ).toBe(true);
     expect(isAdaptationEntry({ id: "x", kind: "rig", spec: {} })).toBe(false);
+  });
+
+  it("keeps the current mapping on invalid or crossed JSON and accepts a matching replacement", async () => {
+    const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+    try {
+      const original = bundleWith([
+        {
+          id: "original",
+          kind: STANDARD_ADAPTATION_KIND,
+          spec: { nodes: [], edges: [] },
+        },
+      ]);
+      const harness = renderAgainst(original);
+      const spec = (face: string) => ({
+        nodes: [
+          {
+            id: "out",
+            type: "output",
+            params: { path: `rig/${face}/poses/pose_a.weight` },
+          },
+        ],
+        edges: [],
+      });
+      const replace = (json: unknown) =>
+        harness.view.result.current.importAdaptationJson({
+          name: "sidecar.json",
+          text: async () => JSON.stringify(json),
+        } as File);
+      await replace(null);
+      await replace(spec("hugo"));
+      expect(harness.bundle()).toBe(original);
+      expect(alert).toHaveBeenLastCalledWith(
+        expect.stringContaining("rig/quori_latest/"),
+      );
+      await replace(spec("quori_latest"));
+      expect(harness.bundle()?.graphs?.[0]?.spec).toEqual(spec("quori_latest"));
+    } finally {
+      alert.mockRestore();
+    }
   });
 });

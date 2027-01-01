@@ -1,6 +1,5 @@
 import {
   buildMachineReport,
-  buildRigGraphSpec,
   type BindingMap,
   type BuildGraphResult,
   type InputBindingMap,
@@ -12,11 +11,13 @@ import type {
   RigPipelineV1InputConfig,
   StandardRigInput,
 } from "@vizij/utils";
+import type { GraphSpec } from "@vizij/node-graph";
 import type { PersistedGraphInsight } from "../../rig/persistence";
 import {
   resolveRuntimeGraphSpec,
   type RuntimeGraphSpec,
 } from "../runtimeGraphSpec";
+import { buildAuthoringRig } from "./importedBlend";
 
 export interface PoseConfigSnapshot {
   poses?: Array<{
@@ -77,6 +78,7 @@ export function withPipelineConfigBuildOptions<
 }
 
 export interface RigGraphCompileInputs {
+  importedRig?: GraphSpec | null;
   faceId: string | null;
   animatables: Record<string, AnimatableValue>;
   components: AnimComponent[];
@@ -146,7 +148,7 @@ export function buildRigGraphCompile(
     pipelineConfigByInputId,
     pipelineMetadataV1,
   );
-  return buildRigGraphSpec(buildOptions);
+  return buildAuthoringRig(buildOptions, inputs.importedRig);
 }
 
 export interface RuntimeGraphResolution {
@@ -158,6 +160,18 @@ export function resolveRuntimeGraphSpecWithCache(
   rigGraphBuild: BuildGraphResult | null,
   lastKnownGoodRuntimeSpec: RuntimeGraphSpec | null,
 ): RuntimeGraphResolution {
+  // Bindings can arrive after the face. The controller reports fatal
+  // builds separately. Never publish their partial graph as a fallback.
+  if (rigGraphBuild?.issues.fatal.length) {
+    return {
+      resolved: {
+        runtimeSpec: null,
+        blocked: true,
+        warning: rigGraphBuild.issues.fatal.join("; "),
+      },
+      nextLastKnownGood: lastKnownGoodRuntimeSpec,
+    };
+  }
   const resolved = resolveRuntimeGraphSpec(
     rigGraphBuild,
     lastKnownGoodRuntimeSpec,

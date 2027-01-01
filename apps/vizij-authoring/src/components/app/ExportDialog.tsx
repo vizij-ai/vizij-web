@@ -50,6 +50,8 @@ interface ExportDialogProps {
   onFaceVersionsChange: (versions: FaceVersions) => void;
   authoredAnimationClips: AnimationClipIR[];
   authoredProceduralPrograms: AuthoredMotionGraphExportEntry[];
+  startupProgram?: string | null;
+  onStartupChange?: (id: string | null | undefined) => void;
   activeMotionGraphId?: string | null;
   canExport: boolean;
   /** Why exporting is unavailable while `canExport` is false, when known. */
@@ -70,6 +72,8 @@ export function ExportDialog({
   onFaceVersionsChange,
   authoredAnimationClips,
   authoredProceduralPrograms,
+  startupProgram,
+  onStartupChange,
   activeMotionGraphId,
   canExport,
   exportDisabledReason,
@@ -92,6 +96,7 @@ export function ExportDialog({
   const standardInputsById = useBindingAuthoring(
     (state) => state.standardInputsById,
   );
+  const importedRig = useBindingAuthoring((s) => s.importedRig);
   const pipelineMetadataV1 = useBindingAuthoring(
     (state) => state.pipelineMetadataV1,
   );
@@ -166,6 +171,7 @@ export function ExportDialog({
     bindings,
     inputBindings,
     standardInputsById,
+    importedRig,
     pipelineMetadataV1,
     pipelineConfigByInputId,
     validOutputTargets,
@@ -188,6 +194,7 @@ export function ExportDialog({
       crossGroupBlendMode: poseRig.crossGroupBlendMode,
     },
     authoredMotionGraphs: authoredProceduralPrograms,
+    startupProgram,
     activeMotionGraphId,
     onExportGlbComplete,
   });
@@ -261,6 +268,52 @@ export function ExportDialog({
             </ul>
           </InstructionCallout>
 
+          {includeVizijBundle &&
+            onStartupChange &&
+            (authoredProceduralPrograms.length > 0 ||
+              startupProgram !== undefined) && (
+              <label className="flex flex-col gap-1 text-xs">
+                Program on open
+                <select
+                  className="rounded border border-border bg-transparent px-2 py-1"
+                  value={
+                    startupProgram === undefined
+                      ? "auto"
+                      : startupProgram === null
+                        ? "off"
+                        : "id:" + startupProgram
+                  }
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    onStartupChange(
+                      value === "auto"
+                        ? undefined
+                        : value === "off"
+                          ? null
+                          : value.slice(3),
+                    );
+                  }}
+                >
+                  <option value="auto">
+                    Automatic — playing program, otherwise imported startup
+                  </option>
+                  <option value="off">None — start idle</option>
+                  {startupProgram &&
+                    !authoredProceduralPrograms.some(
+                      (p) => p.id === startupProgram,
+                    ) && (
+                      <option value={"id:" + startupProgram}>
+                        Removed program — start idle
+                      </option>
+                    )}
+                  {authoredProceduralPrograms.map((p) => (
+                    <option key={p.id} value={"id:" + p.id}>
+                      {p.label || p.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           <ExportPanel
             exportFileName={exportFileName}
             onExportFileNameChange={handleExportFileNameChange}

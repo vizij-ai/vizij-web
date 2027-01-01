@@ -57,6 +57,14 @@ const poseRigState = {
 };
 
 const referenceFaceState = {
+  referenceCatalog: {
+    poses: [],
+    inputs: [],
+    inputsById: new Map(),
+    inputsByPath: new Map(),
+  },
+  inputIdsWithBindings: new Set<string>(),
+  getReferenceCatalogLinksForInput: vi.fn(() => []),
   file: null as File | null,
   isLoaded: false,
   isLoading: false,
@@ -66,6 +74,12 @@ const referenceFaceState = {
 };
 
 const bindingState = {
+  inputBindings: {},
+  bindings: {},
+  pipelineConfigByInputId: {},
+  timelineLockedInputIds: new Set<string>(),
+  timelineInputLockActive: false,
+  lockedInspectorTargetIds: new Set<string>(),
   managedStandardInputs: [] as ManagedInputEntry[],
   standardInputsByPath: new Map<string, StandardRigInput>(),
   standardInputsById: new Map<string, StandardRigInput>(),
@@ -93,6 +107,9 @@ vi.mock("../../state/ReferenceFaceContext", () => ({
 }));
 
 vi.mock("../../state/RigControllerProvider", () => ({
+  useGraphRuntime: (
+    selector: (state: { graphPlaybackState: "paused" }) => unknown,
+  ) => selector({ graphPlaybackState: "paused" }),
   useBindingAuthoring: (selector: (state: typeof bindingState) => unknown) =>
     selector(bindingState),
 }));
@@ -215,8 +232,7 @@ function buildDenseScenario() {
     poses,
     poseConfigDraft,
     blendStages,
-    expectedRowCount:
-      managedStandardInputs.length + poseGroups.length + blendStages.length,
+    expectedRowCount: managedStandardInputs.length + blendStages.length,
   };
 }
 
@@ -344,7 +360,10 @@ describe("VariablesPanel inputs perf baseline", () => {
       interactionLatencyMs.push(performance.now() - clickStart);
 
       await measureSearch("Pose Weight 075", "Pose Weight 075");
-      await measureSearch("Group Output · group_03", "Group Output · group_03");
+      // The input catalog excludes derived /pose/groups/ rows.
+      fireEvent.change(searchInput, { target: { value: "Group Output" } });
+      expect(scoped.queryByTitle("Group Output · group_03")).toBeNull();
+      await measureSearch("Rig Control 0217", "Rig Control 0217");
       await measureSearch("Stage Output · Stage 05", "Stage Output · Stage 05");
       await measureSearch("Rig Control 0007", "Rig Control 0007");
 
@@ -377,7 +396,7 @@ describe("VariablesPanel inputs perf baseline", () => {
         scenario: {
           rigInputs: RIG_INPUT_COUNT,
           poseWeights: POSE_WEIGHT_COUNT,
-          groupOutputs: POSE_GROUP_COUNT,
+          hiddenGroupOutputs: POSE_GROUP_COUNT,
           stageOutputs: BLEND_STAGE_COUNT,
           totalRows: scenario.expectedRowCount,
           interactions: interactionLatencyMs.length,

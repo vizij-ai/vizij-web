@@ -41,6 +41,7 @@ export interface GlbExportDirtySnapshotOptions {
   blendMode: "average" | "additive";
   crossGroupBlendMode: "average" | "additive";
   authoredAnimationClips: AnimationClipIR[];
+  startupProgram?: string | null;
   authoredMotionGraphs: AuthoredMotionGraphDirtyEntry[];
   /**
    * The loaded bundle's carried (non-authored) graph entries — embedded
@@ -87,6 +88,7 @@ export function buildGlbExportDirtySnapshot(
       crossGroupBlendMode: options.crossGroupBlendMode,
     },
     authoredAnimationClips: options.authoredAnimationClips,
+    startupProgram: options.startupProgram,
     authoredMotionGraphs: options.authoredMotionGraphs,
     carriedGraphs: options.carriedGraphs,
   };

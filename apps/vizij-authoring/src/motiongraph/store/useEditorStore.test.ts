@@ -17,6 +17,19 @@ describe("useEditorStore prune safeguards", () => {
     ]);
   });
 
+  it("keeps custom program inputs outside the rig catalog until explicitly removed", () => {
+    const store = useEditorStore.getState();
+    store.addCustomInputPath("idle/twitch");
+    store.setEnabledInputs(["idle/twitch", "obsolete", "blink"]);
+    store.pruneEnabledInputs(new Set(["blink"]));
+    expect([...useEditorStore.getState().enabledInputs]).toEqual([
+      "idle/twitch",
+      "blink",
+    ]);
+    store.removeCustomInputPath("idle/twitch");
+    expect([...useEditorStore.getState().enabledInputs]).toEqual(["blink"]);
+  });
+
   it("retains enabled outputs when allowed paths are temporarily empty", () => {
     const store = useEditorStore.getState();
     store.setEnabledOutputs(["/face/jaw/open"]);

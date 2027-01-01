@@ -75,6 +75,75 @@ describe("useVizijAssetLoader", () => {
     });
   });
 
+  it.each(["parse", "root"])(
+    "keeps the current face after a %s failure",
+    async (stage) => {
+      const { result } = renderHook(() => useVizijAssetLoader());
+      const first = createLoadedAsset("first");
+      await act(async () => {
+        await result.current.loadVizij(async () => first, "first.glb");
+      });
+      setStoreStateMock.mockClear();
+      const log = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      try {
+        await act(async () => {
+          const sessionToken = result.current.beginImportFlow("replacement");
+          await result.current.loadVizij(
+            async () => {
+              if (stage === "parse") throw new Error("truncated GLB");
+              return { ...first, world: {} };
+            },
+            "broken.glb",
+            { sessionToken },
+          );
+        });
+        expect(result.current.error).toBeTruthy();
+        expect(result.current.rootId).toBe("first");
+        expect(result.current.sourceName).toBe("first.glb");
+        expect(result.current.assetRevision).toBe(1);
+        expect(result.current.bundle).toBe(first.bundle);
+        expect(result.current.exportSceneRoot).toBe(first.scene);
+        expect(result.current.isFaceLoaded).toBe(true);
+        expect(setStoreStateMock).not.toHaveBeenCalled();
+        expect(addWorldElementsMock).toHaveBeenCalledTimes(1);
+        await act(async () => {
+          await result.current.loadVizij(
+            async () => createLoadedAsset("next"),
+            "next.glb",
+          );
+        });
+        expect(result.current.error).toBeNull();
+        expect(result.current.rootId).toBe("next");
+        expect(result.current.assetRevision).toBe(2);
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+
+  it("ignores a stale rejection after a successful replacement", async () => {
+    const { result } = renderHook(() => useVizijAssetLoader());
+    const pending = createDeferred<LoadedVizijAsset>();
+    let stale!: Promise<void>;
+    await act(async () => {
+      stale = result.current.loadVizij(() => pending.promise, "old.glb");
+      await Promise.resolve();
+      await result.current.loadVizij(
+        async () => createLoadedAsset("next"),
+        "next.glb",
+      );
+    });
+    await act(async () => {
+      pending.reject(new Error("late failure"));
+      await stale;
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.bundle).toBeTruthy();
+    expect(result.current.rootId).toBe("next");
+  });
+
   it("keeps the newest load when loaders resolve out of order", async () => {
     const first = createDeferred<LoadedVizijAsset>();
     const second = createDeferred<LoadedVizijAsset>();

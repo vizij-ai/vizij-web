@@ -146,6 +146,18 @@ describe("buildGlbExportDirtySnapshot", () => {
     expect(first).not.toEqual(second);
   });
 
+  it("tracks an explicit idle choice only for bundled exports", () => {
+    for (const includeVizijBundle of [true, false]) {
+      const base = createSnapshotOptions({ includeVizijBundle });
+      const cleared = buildGlbExportDirtySnapshot({
+        ...base,
+        startupProgram: null,
+      });
+      const before = buildGlbExportDirtySnapshot(base);
+      if (includeVizijBundle) expect(cleared).not.toEqual(before);
+      else expect(cleared).toEqual(before);
+    }
+  });
   it("tracks tone mapping changes even when bundle export is disabled", () => {
     // Tone mapping travels in the GLB, so changing it changes what the next
     // export writes — the dirty indicator has to notice.

@@ -56,6 +56,7 @@ import {
   type RigBindingSlot,
   type StandardRigInput,
 } from "@vizij/utils";
+import type { GraphSpec } from "@vizij/node-graph";
 import { buildRigInputPath } from "../poseRig/utils";
 import { buildSceneGraphData } from "../scene/sceneGraph";
 import {
@@ -1331,7 +1332,8 @@ export function useRigController(
   const mainFaceRuntime = mainFace?.runtime ?? null;
   const mainFaceRuntimeRef = useRef(mainFaceRuntime);
   mainFaceRuntimeRef.current = mainFaceRuntime;
-  const holdWhileEditing = useEditHolds(mainFaceRuntime);
+  const { holdWhileEditing, holdPreview, releasePreview } =
+    useEditHolds(mainFaceRuntime);
   const holdWhileEditingRef = useRef(holdWhileEditing);
   holdWhileEditingRef.current = holdWhileEditing;
   const getStageRuntimeInput = useCallback(() => {
@@ -1584,6 +1586,7 @@ export function useRigController(
   );
   const [graphInsights, setGraphInsights] =
     useState<PersistedGraphInsight | null>(null);
+  const [importedRig, setImportedRig] = useState<GraphSpec | null>(null);
   const [pipelineMetadataV1, setPipelineMetadataV1] =
     useState<VizijPipelineMetadataV1 | null>(null);
 
@@ -1834,6 +1837,7 @@ export function useRigController(
       standardInputsByPath: new Map(),
       rigOutputLookup: new Map(),
       validOutputTargets: new Set(),
+      importedRig: null,
       pipelineMetadataV1: null,
       pipelineConfigByInputId: {},
       inputValues: {},
@@ -2834,6 +2838,7 @@ export function useRigController(
     setStandardInputSchema: handleSetStandardInputSchema,
     setFeatureFlags,
     setGraphInsights,
+    setImportedRig,
     setPipelineMetadataV1,
     updateInputValues,
     pendingInputBindingDefinitionsRef,
@@ -3347,6 +3352,7 @@ export function useRigController(
         inputMetadata: standardInputMetadataById,
         poseConfig: poseConfigSnapshot ?? null,
         pipelineConfigByInputId,
+        importedRig,
         pipelineMetadataV1: mergedPipelineMetadataV1,
       }),
     [
@@ -3356,6 +3362,7 @@ export function useRigController(
       faceId,
       inputBindings,
       pipelineConfigByInputId,
+      importedRig,
       mergedPipelineMetadataV1,
       poseConfigSnapshot,
       standardInputMetadataById,
@@ -3738,7 +3745,7 @@ export function useRigController(
   }, [componentsById, standardInputs]);
 
   const queueGraphInputValue = useCallback(
-    (inputId: string, value: number) => {
+    (inputId: string, value: number, preview?: Set<string>) => {
       if (graphStatus !== "ready" || graphError) {
         if (__DEV__) {
           console.warn(
@@ -3761,6 +3768,11 @@ export function useRigController(
         }
         return false;
       }
+      if (preview) {
+        preview.add(graphPath);
+        // The graph can have changed a value since we last staged it.
+        stagedRuntimeInputValuesRef.current.delete(graphPath);
+      }
       return queueRuntimeInputWrite(
         queuedRuntimeInputValuesRef.current,
         graphPath,
@@ -3781,6 +3793,7 @@ export function useRigController(
       if (source === "manual" && isTimelineInputLocked(resolvedInputId)) {
         return;
       }
+      if (source === "manual") releasePreview();
       if (Object.is(inputValuesRef.current[resolvedInputId], value)) {
         return;
       }
@@ -3794,6 +3807,7 @@ export function useRigController(
     },
     [
       isTimelineInputLocked,
+      releasePreview,
       queueGraphInputValue,
       resolveRuntimeInputId,
       updateInputValues,
@@ -3893,19 +3907,24 @@ export function useRigController(
         });
         return changed ? next : previous;
       });
+      const preview = source === "timeline" ? new Set<string>() : undefined;
+      if (!preview) releasePreview();
       let queued = false;
       entries.forEach(([inputId, value]) => {
         const resolvedInputId = resolveRuntimeInputId(inputId);
-        if (queueGraphInputValue(resolvedInputId, value)) {
+        if (queueGraphInputValue(resolvedInputId, value, preview)) {
           queued = true;
         }
       });
       if (queued) {
         setRuntimeInputStageQueueRevision((previous) => previous + 1);
       }
+      if (preview) return holdPreview(preview);
     },
     [
+      holdPreview,
       isTimelineInputLocked,
+      releasePreview,
       queueGraphInputValue,
       resolveRuntimeInputId,
       updateInputValues,
@@ -3913,6 +3932,7 @@ export function useRigController(
   );
 
   const handleResetAllInputValues = useCallback(() => {
+    releasePreview();
     updateInputValues((previous) => {
       const defaults = createDefaultInputValues(
         managedStandardInputs.map((entry) => entry.input),
@@ -3927,7 +3947,7 @@ export function useRigController(
       }
       return defaults;
     });
-  }, [managedStandardInputs, updateInputValues]);
+  }, [managedStandardInputs, releasePreview, updateInputValues]);
 
   const handleSelectStandardInputRoots = useCallback(
     (nextRoots: string[]) => {
@@ -4109,6 +4129,7 @@ export function useRigController(
     alertDialog,
     debugLog,
     pendingFaceRenameRef,
+    setImportedRig,
     setPipelineMetadataV1,
     markRigImportApplied,
     rigImportRevisionRef,
@@ -4487,6 +4508,7 @@ export function useRigController(
       rigImportRevision,
       rigOutputLookup,
       validOutputTargets,
+      importedRig,
       pipelineMetadataV1: mergedPipelineMetadataV1,
       pipelineConfigByInputId,
       inputValues,
@@ -4604,6 +4626,7 @@ export function useRigController(
     lockedInspectorTargetIds,
     lockedPropsRigInputIds,
     pipelineConfigByInputId,
+    importedRig,
     mergedPipelineMetadataV1,
     rigImportRevision,
     rigOutputLookup,

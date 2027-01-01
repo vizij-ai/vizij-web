@@ -178,6 +178,26 @@ describe("latestScrubPreview", () => {
     expect(applied).toEqual([]);
   });
 
+  it("ignores a cancelled frame even if a new clip is already stopped", async () => {
+    const answer = deferred();
+    const applied: Record<string, number>[] = [];
+    const preview = latestScrubPreview({
+      sample: () => answer.promise,
+      apply: (values) => applied.push(values),
+      isPlaying: () => false,
+      onError: (error) => {
+        throw error;
+      },
+    });
+    const scrub = preview(0);
+    preview.cancel();
+    answer.resolve({ lids_blink: 1 });
+    await scrub;
+    expect(applied).toEqual([]);
+    await preview(0);
+    expect(applied).toEqual([{ lids_blink: 1 }]);
+  });
+
   it("reports a sampling that fails", async () => {
     const errors: unknown[] = [];
     const preview = latestScrubPreview({

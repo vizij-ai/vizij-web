@@ -18,13 +18,15 @@ import { readGltfAnimationDocument } from "../gltfAnimationDocument";
  *
  *   1. save a GLB from Vizij (quori:latest)
  *   2. import it in Blender, change one morph keyframe to 0.85, export to
- *      /tmp/vizij-roundtrip/blender-edited.glb
+ *      /tmp/vizij-roundtrip/blender-edited.glb or set VIZIJ_BLENDER_EDITED_GLB
  *
  * Recorded values come from the run on 2026-09-08: the `ltsneer` morph on
  * `Mouth`, keyframe at Blender frame 29.6, moved from 0.0 to 0.85.
  */
 
-const EDITED = "/tmp/vizij-roundtrip/blender-edited.glb";
+const EDITED =
+  process.env.VIZIJ_BLENDER_EDITED_GLB ??
+  "/tmp/vizij-roundtrip/blender-edited.glb";
 const EXPECTED_VALUE = 0.85;
 
 function loadGlb(path: string): ArrayBuffer {
@@ -47,29 +49,26 @@ describe.skipIf(!existsSync(EDITED))(
       );
       expect(edited, "the edited animation is present by name").toBeTruthy();
 
-      // Every sampled value across every curve of that animation. The edit
-      // was a single keyframe, so it is enough that the value reached the
-      // file and decodes — which curve carries it is Blender's business.
-      const values = edited!.curves.flatMap((curve) =>
-        Array.from(curve.values ?? []),
+      // Inspect the edited morph only. Another channel can come closer
+      // to 0.85, even if the intended edit disappeared completely.
+      const mouth = edited!.curves.find(
+        (curve) => curve.nodeName === "Mouth" && curve.path === "weights",
       );
-      expect(values.length).toBeGreaterThan(0);
-
-      const closest = values.reduce((best, value) =>
-        Math.abs(value - EXPECTED_VALUE) < Math.abs(best - EXPECTED_VALUE)
-          ? value
-          : best,
-      );
-
-      // Not exactly 0.85, and it should not be. Blender resamples fcurves
-      // onto whole frames when it exports glTF, and the edited keyframe sat
-      // at frame 29.6 — so the nearest exported sample lands just off the
-      // peak. Measured at 0.8429. What matters is that a 0 became a ~0.84:
-      // the edit reached the file and decodes out of the merged channel.
+      expect(mouth).toBeDefined();
+      const index = mouth!.morphFeatureKeys!.indexOf("ltsneer");
+      expect(index).toBeGreaterThanOrEqual(0);
+      const values = mouth!.times.map((_, frame) => {
+        // CUBICSPLINE stores an in-tangent, value and out-tangent per key.
+        const offset =
+          mouth!.interpolation === "CUBICSPLINE" ? 3 * frame + 1 : frame;
+        return mouth!.values[offset * mouth!.stride + index]!;
+      });
+      // Blender can sample the fractional peak on nearby whole frames.
+      const closest = Math.max(...values);
       expect(
         closest,
         `no sampled value near ${EXPECTED_VALUE} survived the round trip; ` +
-          `closest was ${closest}`,
+          `peak was ${closest}`,
       ).toBeGreaterThan(0.8);
       expect(closest).toBeLessThanOrEqual(EXPECTED_VALUE + 1e-6);
     });

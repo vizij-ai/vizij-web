@@ -245,20 +245,28 @@ function RuntimeGraphBridge({
 function RuntimeHoldBridge() {
   const { runtime } = useVizijRuntime();
   const locked = useBindingAuthoring((state) => state.lockedInspectorTargetIds);
-  const heldRef = useRef<ReadonlySet<string>>(new Set());
+  const heldRef = useRef<{
+    runtime: Runtime;
+    targets: ReadonlySet<string>;
+  } | null>(null);
 
   useEffect(() => {
     if (!runtime) {
       return;
     }
-    const { hold, release } = heldOutputChanges(heldRef.current, locked);
+    // A replacement runtime starts without the previous view's locks.
+    const held =
+      heldRef.current?.runtime === runtime
+        ? heldRef.current.targets
+        : new Set<string>();
+    const { hold, release } = heldOutputChanges(held, locked);
     if (release.length > 0) {
       runtime.release(release);
     }
     if (hold.length > 0) {
       runtime.hold(hold);
     }
-    heldRef.current = new Set(locked);
+    heldRef.current = { runtime, targets: new Set(locked) };
   }, [locked, runtime]);
 
   return null;

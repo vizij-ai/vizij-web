@@ -117,7 +117,9 @@ let device: Promise<Runtime> | undefined;
 /** The sampler's device, started on first use. A start that fails is not
  * kept, so the next sampling tries again. */
 function samplerDevice(): Promise<Runtime> {
-  device ??= startRuntime().catch((error: unknown) => {
+  // Omitting the graph installs the sensor/x example. The sampler only
+  // needs the animation module and has no sensor stream.
+  device ??= startRuntime({ nodes: [], edges: [] }).catch((error: unknown) => {
     device = undefined;
     throw error;
   });

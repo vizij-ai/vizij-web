@@ -112,6 +112,17 @@ export function specToEditorState(
       const path = (sn.params?.path as string) ?? "";
       enabledInputs.add(path);
       customInputPaths.push(path);
+      const value = sn.params?.value;
+      const typed =
+        value && typeof value === "object"
+          ? (value as Record<string, unknown>)
+          : {};
+      const scalar =
+        typeof value === "number"
+          ? value
+          : (typed.f32 ?? typed.i32 ?? typed.bool);
+      const valueType =
+        "bool" in typed ? "bool" : "i32" in typed ? "i32" : "f32";
       const label = path.split("/").pop() || path;
       editorNodes.push({
         id: sn.id,
@@ -119,7 +130,16 @@ export function specToEditorState(
         position: { x: 0, y: 0 },
         selectable: true,
         deletable: false,
-        data: { inputPath: path, label },
+        data: {
+          inputPath: path,
+          label,
+          importedParams: sn.params,
+          ...(typeof scalar === "number" || typeof scalar === "boolean"
+            ? { defaultValue: Number(scalar), valueType }
+            : {}),
+          ...(typeof sn.params?.min === "number" ? { min: sn.params.min } : {}),
+          ...(typeof sn.params?.max === "number" ? { max: sn.params.max } : {}),
+        },
       });
     } else {
       const defaults = inputDefaultsByTarget.get(sn.id);

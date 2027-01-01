@@ -152,6 +152,7 @@ import {
 } from "./debug/memoryInvestigation";
 import { createEditFocusPanelVisibility } from "./state/editFocusPanels";
 import { useImportPasses } from "./faceImport/useImportPasses";
+import { NeutralPoseNotice } from "./faceImport/NeutralPoseNotice";
 import { MorphTrianglesNotice } from "./faceImport/MorphTrianglesNotice";
 import {
   areActiveInspectorTargetsEqual,
@@ -685,23 +686,15 @@ function AppContent({ loader, onFaceLoadPhaseChange }: AppContentProps) {
   // Per-face tone mapping. Sourced from the loaded face's VIZIJ_bundle and
   // written back on export; editable at runtime via the Settings menu.
   const [toneMapping, setToneMapping] = useState<ToneMappingMode>("none");
-  // Re-sync from the bundle whenever a new face loads. Keyed on the face-load
-  // session (not the bundle reference) so in-session edits are not clobbered by
-  // unrelated re-syncs of the same face.
-  useEffect(() => {
-    setToneMapping(normalizeToneMappingMode(loadedBundle?.toneMapping));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [faceLoadSessionToken]);
-
-  // The face's hardware and software versions, read from the loaded face's
-  // bundle and exported back into it; edited in the export dialog. Re-synced
-  // per face-load session, as the tone mapping is.
   const [faceVersions, setFaceVersions] =
     useState<FaceVersions>(NO_FACE_VERSIONS);
+  // The import token changes before the replacement bundle exists. Restore
+  // these editable settings only when the loader publishes a new asset.
   useEffect(() => {
+    setToneMapping(normalizeToneMappingMode(loadedBundle?.toneMapping));
     setFaceVersions(readFaceVersions(loadedBundle));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [faceLoadSessionToken]);
+  }, [loader.assetRevision]);
 
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [selectedPoseGroup, setSelectedPoseGroup] =
@@ -3388,6 +3381,14 @@ function AppContent({ loader, onFaceLoadPhaseChange }: AppContentProps) {
   const exportSessionKey =
     faceLoadSessionToken ??
     `${sourceName ?? "__no-source__"}:${rootId ?? "__no-root__"}`;
+  const [startupChoice, setStartupChoice] = useState<{
+    session: string;
+    program: string | null;
+  }>();
+  const startupProgram =
+    startupChoice?.session === exportSessionKey
+      ? startupChoice.program
+      : undefined;
   const exportSessionReady =
     Boolean(rootId) &&
     deterministicMilestoneChainReady &&
@@ -3421,6 +3422,7 @@ function AppContent({ loader, onFaceLoadPhaseChange }: AppContentProps) {
         blendMode: poseRig.blendMode,
         crossGroupBlendMode: poseRig.crossGroupBlendMode,
         authoredAnimationClips: authoredAnimationClipsForExport,
+        startupProgram,
         authoredMotionGraphs: authoredProceduralProgramsForExport,
         carriedGraphs: carriedBundleGraphs(loader.bundle),
       }),
@@ -3429,6 +3431,7 @@ function AppContent({ loader, onFaceLoadPhaseChange }: AppContentProps) {
       animatables,
       authoredAnimationClipsForExport,
       authoredProceduralProgramsForExport,
+      startupProgram,
       bindings,
       loader.bundle,
       faceId,
@@ -4670,6 +4673,7 @@ function AppContent({ loader, onFaceLoadPhaseChange }: AppContentProps) {
       onExportStandardProfileJson={exportStandardProfileJson}
       onReplaceStandardProfileJson={handleReplaceStandardProfileJson}
       onEditStandardProfileGraph={handleEditStandardProfileGraph}
+      controlBundle={loader.bundle}
       standardAdaptationEmbedded={standardAdaptationEmbedded}
       onToggleStandardAdaptation={handleToggleStandardAdaptation}
       declaredProfiles={declaredProfiles}
@@ -4975,6 +4979,36 @@ function AppContent({ loader, onFaceLoadPhaseChange }: AppContentProps) {
 
   const mainViewerPane = (
     <div className="relative w-full h-full">
+      <NeutralPoseNotice
+        key={loader.assetRevision}
+        bundle={loadedBundle}
+        hidden={Boolean(
+          loader.error || isLoading || loadingBarVisible || importPasses.notice,
+        )}
+      />
+      {loader.error && (
+        <div
+          role="alert"
+          className="pointer-events-auto absolute top-12 left-3 right-3 z-20 flex items-center justify-between gap-2 rounded-md border border-amber-500 bg-bg-secondary p-3 text-sm"
+        >
+          <div>
+            <strong>Could not open the face.</strong>{" "}
+            {rootId ? "The previous face is still open. " : ""}
+            Check the file and try importing again.
+            <details className="text-xs">
+              <summary>Import details</summary>
+              {loader.error}
+            </details>
+          </div>
+          <button
+            type="button"
+            className="underline"
+            onClick={loader.clearError}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {loadingBarVisible && (
         <div
           data-testid="face-load-progress"
@@ -5464,6 +5498,14 @@ function AppContent({ loader, onFaceLoadPhaseChange }: AppContentProps) {
           onFaceVersionsChange={setFaceVersions}
           authoredAnimationClips={authoredAnimationClipsForExport}
           authoredProceduralPrograms={authoredProceduralProgramsForExport}
+          startupProgram={startupProgram}
+          onStartupChange={(program) =>
+            setStartupChoice(
+              program === undefined
+                ? undefined
+                : { session: exportSessionKey, program },
+            )
+          }
           activeMotionGraphId={activeMotionGraphIdForExport}
           canExport={canExport}
           exportDisabledReason={exportDisabledReason}

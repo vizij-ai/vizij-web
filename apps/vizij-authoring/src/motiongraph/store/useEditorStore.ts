@@ -97,8 +97,11 @@ export const useEditorStore = create<EditorState>((set) => ({
         return state;
       }
       const next = new Set<string>();
+      // Rig discovery cannot enumerate a program's own inputs. Pruning
+      // them also disconnects their edges when the canvas mounts.
+      const custom = new Set(state.customInputPaths);
       state.enabledInputs.forEach((path) => {
-        if (allowedPaths.has(path)) {
+        if (allowedPaths.has(path) || custom.has(path)) {
           next.add(path);
         }
       });

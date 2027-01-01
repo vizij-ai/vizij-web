@@ -4,8 +4,10 @@ import type {
   VizijBundleGraphEntry,
   VizijBundleProfile,
 } from "@vizij/render";
+import { foreignRig } from "../utils/controlRoutes";
 import { downloadJsonFile } from "../utils/fileIO";
 import { buildEmptyAdaptationSpec } from "../utils/faceStandard";
+import { useDialogQueue } from "./useDialogQueue";
 
 /** The bundle graph kind a face's standard adaptation embeds under. */
 export const STANDARD_ADAPTATION_KIND = "standard-adaptation";
@@ -57,6 +59,7 @@ export function useStandardAdaptation({
   bundle,
   updateBundle,
 }: UseStandardAdaptationOptions) {
+  const { alert } = useDialogQueue();
   // Bundle metadata is an open record, so the face id is narrowed here rather
   // than trusted — a bundle without one has no rig prefix and no stable id to
   // embed under, and the toggle refuses instead of writing a malformed entry.
@@ -152,23 +155,40 @@ export function useStandardAdaptation({
     downloadJsonFile(entry.spec, `${graphId ?? "standard-adaptation"}.json`);
   }, [entry, graphId]);
 
-  /** Replace the embedded adaptation from a JSON file, verbatim. */
+  /** Preserve the old mapping if a replacement cannot target this face. */
   const importAdaptationJson = useCallback(
     async (file: File) => {
       let spec: { nodes?: unknown[]; edges?: unknown[] };
       try {
         spec = JSON.parse(await file.text());
-      } catch (error) {
-        console.error(`adaptation JSON ${file.name} does not parse`, error);
+      } catch {
+        await alert(
+          `Could not read ${file.name} as JSON. The existing mapping is unchanged.`,
+        );
         return;
       }
-      if (!Array.isArray(spec.nodes) || !Array.isArray(spec.edges)) {
-        console.error(`adaptation JSON ${file.name} is not a graph spec`);
+      if (!Array.isArray(spec?.nodes) || !Array.isArray(spec?.edges)) {
+        await alert(
+          `Choose an adaptation JSON file containing nodes and edges. The existing mapping is unchanged.`,
+        );
+        return;
+      }
+      if (!faceId) {
+        await alert(
+          "Load a face with a rig ID before importing an adaptation.",
+        );
+        return;
+      }
+      const wrong = foreignRig(spec, faceId);
+      if (wrong) {
+        await alert(
+          `${file.name} targets ${wrong}. Choose the adaptation for rig/${faceId}/. The existing mapping is unchanged.`,
+        );
         return;
       }
       embedSpec(spec as Record<string, unknown>);
     },
-    [embedSpec],
+    [alert, embedSpec, faceId],
   );
 
   return {

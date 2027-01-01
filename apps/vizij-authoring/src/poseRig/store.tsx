@@ -801,7 +801,7 @@ export function createPoseRigStore(
         : cloneCrossGroupChannelOverrides(
             overrides.crossGroupChannelOverrides ?? undefined,
           );
-    return PoseConfigService.create(
+    const config = PoseConfigService.create(
       overrides?.poses ?? snapshot.poses,
       overrides?.neutralInputs ?? snapshot.neutralInputs,
       overrides?.rigName ?? snapshot.rigName,
@@ -818,6 +818,13 @@ export function createPoseRigStore(
         neutralMode: overrides?.neutralMode ?? snapshot.neutralMode,
       },
     );
+    // Editing projects the current document into a new config. Keep the
+    // document's provenance while allowing its modification time to advance.
+    const previous = snapshot.poseConfigDraft?.metadata;
+    if (previous && config.metadata) {
+      config.metadata = { ...previous, updatedAt: config.metadata.updatedAt };
+    }
+    return config;
   };
 
   const buildProjectedPoseIrPatch = (

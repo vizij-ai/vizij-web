@@ -25,6 +25,8 @@ interface AppWizardsProps {
   onFaceVersionsChange: (versions: FaceVersions) => void;
   authoredAnimationClips: AnimationClipIR[];
   authoredProceduralPrograms: AuthoredMotionGraphExportEntry[];
+  startupProgram?: string | null;
+  onStartupChange?: (id: string | null | undefined) => void;
   activeMotionGraphId?: string | null;
   canExport: boolean;
   exportDisabledReason?: string | null;
@@ -47,6 +49,8 @@ export function AppWizards({
   onFaceVersionsChange,
   authoredAnimationClips,
   authoredProceduralPrograms,
+  startupProgram,
+  onStartupChange,
   activeMotionGraphId,
   canExport,
   exportDisabledReason,
@@ -94,6 +98,8 @@ export function AppWizards({
         onFaceVersionsChange={onFaceVersionsChange}
         authoredAnimationClips={authoredAnimationClips}
         authoredProceduralPrograms={authoredProceduralPrograms}
+        startupProgram={startupProgram}
+        onStartupChange={onStartupChange}
         activeMotionGraphId={activeMotionGraphId}
         canExport={canExport}
         exportDisabledReason={exportDisabledReason}
